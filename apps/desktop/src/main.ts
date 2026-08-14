@@ -19,15 +19,11 @@ function resourcesDir(): string {
 }
 
 function iconPath(): string {
-  const packaged = join(process.resourcesPath, 'build', 'icon.png');
-  const asarBuild = join(app.getAppPath(), 'build', 'icon.png');
-  const dev = join(app.getAppPath(), 'build', 'icon.png');
-  // Packaged: electron-builder may put icon next to resources or under buildResources copy
   const candidates = [
-    packaged,
     join(process.resourcesPath, 'icon.png'),
-    asarBuild,
-    dev,
+    join(process.resourcesPath, 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon-16.png'),
     join(app.getAppPath(), '..', 'build', 'icon.png'),
   ];
   for (const p of candidates) {
