@@ -47,14 +47,18 @@ export type TaskRow = {
   status: string;
   createdAt: string;
   completedAt?: string | null;
+  errorMessage?: string | null;
+  errorCode?: string | null;
 };
 
 export type EventRow = {
   id: string;
   type: string;
   summary: string;
+  actor?: string | null;
   agentId?: string | null;
   taskId?: string | null;
+  payload?: Record<string, unknown> | null;
   createdAt: string;
 };
 

@@ -33,11 +33,11 @@ export function RightPanel(props: {
   onTestRun: () => void;
   onAddTrigger: () => void;
 }) {
-  if (props.collapsed || !props.agent) return null;
+  if (!props.agent) return null;
   const agent = props.agent;
 
   return (
-    <aside className="ob-right">
+    <aside className={`ob-right${props.collapsed ? ' is-collapsed' : ''}`} aria-hidden={props.collapsed}>
       {props.mode === 'routine' ? (
         <header className="ob-right-head edit ob-drag">
           <button type="button" className="ob-icon-btn ob-no-drag" onClick={() => props.onMode('computer')}>
@@ -101,14 +101,30 @@ function ComputerPane(props: {
     setLifecycle(null);
     setShotOk(false);
     let cancelled = false;
-    if (!props.agent.vmId) {
-      fetch(`/api/v1/agents/${props.agent.id}/computer`, { method: 'POST', credentials: 'include' })
-        .then((r) => r.json() as Promise<{ id?: string }>)
-        .then((d) => {
-          if (!cancelled && d.id) setVmId(d.id);
+    async function boot() {
+      let id = props.agent.vmId;
+      if (!id) {
+        const created = await fetch(`/api/v1/agents/${props.agent.id}/computer`, {
+          method: 'POST',
+          credentials: 'include',
         })
-        .catch(() => undefined);
+          .then((r) => r.json() as Promise<{ id?: string }>)
+          .catch(() => ({ id: undefined }));
+        if (cancelled) return;
+        if (created.id) {
+          id = created.id;
+          setVmId(created.id);
+        }
+      }
+      if (!id) return;
+      const ensured = await fetch(`/api/v1/vms/${id}/ensure`, { method: 'POST', credentials: 'include' })
+        .then((r) => (r.ok ? (r.json() as Promise<{ computer?: { lifecycle?: string; id?: string } }>) : null))
+        .catch(() => null);
+      if (cancelled) return;
+      if (ensured?.computer?.lifecycle) setLifecycle(ensured.computer.lifecycle);
+      else setLifecycle('READY');
     }
+    void boot();
     return () => {
       cancelled = true;
     };
@@ -118,7 +134,7 @@ function ComputerPane(props: {
     if (!vmId) return;
     let cancelled = false;
     const poll = () => {
-      fetch(`/api/v1/vms/${vmId}`, { credentials: 'include' })
+      fetch(`/api/v1/vms/${vmId}/ensure`, { method: 'POST', credentials: 'include' })
         .then((r) => (r.ok ? (r.json() as Promise<{ computer?: { lifecycle?: string } }>) : null))
         .then((d) => {
           if (cancelled || !d?.computer?.lifecycle) return;
@@ -127,8 +143,8 @@ function ComputerPane(props: {
         .catch(() => undefined);
     };
     poll();
-    const statusTimer = setInterval(poll, 2000);
-    const shotTimer = setInterval(() => setTick((n) => n + 1), 3000);
+    const statusTimer = setInterval(poll, 4000);
+    const shotTimer = setInterval(() => setTick((n) => n + 1), 2500);
     return () => {
       cancelled = true;
       clearInterval(statusTimer);
@@ -196,12 +212,21 @@ function SettingsPane(props: { agent: AgentRow; onPatch: (patch: Partial<AgentRo
   return (
     <div className="ob-settings">
       <button type="button" className="ob-hero" onClick={() => setPicker((v) => !v)} title="Change blob">
-        <Blob shape={avatar.shape} color={props.agent.accent} eyes={avatar.eyes} size="xl" />
+        <Blob
+          shape={avatar.shape}
+          color={props.agent.accent}
+          eyes={avatar.eyes}
+          size="xl"
+          animate={false}
+          morph
+          particles
+        />
       </button>
       {picker ? (
         <BlobPicker
           avatar={avatar}
           accent={props.agent.accent}
+          chrome
           onChange={(next: { avatar: BlobAvatar; accent: string }) => {
             props.onPatch({ avatar: serializeBlobAvatar(next.avatar), accent: next.accent });
           }}

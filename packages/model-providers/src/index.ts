@@ -1,5 +1,6 @@
 import type { AppConfig } from '@openbot/config';
 import { ErrorCode, OpenBotError } from '@openbot/shared';
+import { friendlyHttpModelError } from './http-errors.js';
 
 export type ModelFeature =
   | 'text'
@@ -157,8 +158,9 @@ async function openaiCompatibleChat(
     signal,
   });
   if (!res.ok) {
-    throw new OpenBotError(ErrorCode.MODEL_ERROR, `Provider HTTP ${res.status}`, {
-      body: await res.text(),
+    const bodyText = await res.text();
+    throw new OpenBotError(ErrorCode.MODEL_ERROR, friendlyHttpModelError(res.status, bodyText), {
+      body: bodyText,
     });
   }
   const json = (await res.json()) as {
@@ -254,7 +256,12 @@ export class AnthropicProvider implements ModelProvider {
       }),
       signal,
     });
-    if (!res.ok) throw new OpenBotError(ErrorCode.MODEL_ERROR, `Anthropic HTTP ${res.status}`);
+    if (!res.ok) {
+      const bodyText = await res.text();
+      throw new OpenBotError(ErrorCode.MODEL_ERROR, friendlyHttpModelError(res.status, bodyText), {
+        body: bodyText,
+      });
+    }
     const json = (await res.json()) as {
       content: { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }[];
       usage?: { input_tokens?: number; output_tokens?: number };

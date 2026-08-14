@@ -2,9 +2,13 @@
   --color-bg-base: #0a0a0a;
   --color-bg-subtle: #111111;
   --color-bg-elevated: #161616;
+  --color-bg-hover: #1a1a1a;
   --color-bg-surface: #1c1c1c;
   --color-bg-input: #222222;
   --color-bg-pill: #1a1a1a;
+  --ob-bg-elevated: var(--color-bg-elevated);
+  --ob-bg-hover: var(--color-bg-hover);
+  --ob-hover-duration: 140ms;
   --color-border-subtle: #1a1a1a;
   --color-border-default: #2a2a2a;
   --color-text-primary: #f5f5f5;

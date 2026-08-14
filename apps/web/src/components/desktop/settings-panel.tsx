@@ -22,6 +22,7 @@ export function SettingsPanel(props: {
   const [name, setName] = useState(props.me?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [keyDraft, setKeyDraft] = useState('');
   const [custom, setCustom] = useState({
@@ -90,6 +91,7 @@ export function SettingsPanel(props: {
   async function saveProviderKey(id: string) {
     setBusy(true);
     setError(null);
+    setSuccess(null);
     try {
       await api(`/api/v1/providers/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -97,6 +99,7 @@ export function SettingsPanel(props: {
       });
       setEditing(null);
       setKeyDraft('');
+      setSuccess('API key saved.');
       await loadProviders();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save key');
@@ -121,6 +124,7 @@ export function SettingsPanel(props: {
   async function saveCustom() {
     setBusy(true);
     setError(null);
+    setSuccess(null);
     try {
       await api('/api/v1/providers/custom', {
         method: 'PUT',
@@ -132,6 +136,7 @@ export function SettingsPanel(props: {
         }),
       });
       setCustom({ name: '', baseUrl: '', apiKey: '', modelId: '', modelName: '', models: [] });
+      setSuccess('Custom provider saved.');
       await loadProviders();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save custom provider');
@@ -159,6 +164,7 @@ export function SettingsPanel(props: {
       </div>
       <div className="ob-settings-body">
         {error ? <p className="ob-settings-error">{error}</p> : null}
+        {success ? <p className="ob-settings-success">{success}</p> : null}
         {section === 'profile' ? (
           <div className="ob-settings-section">
             <h2>Profile</h2>
@@ -173,6 +179,7 @@ export function SettingsPanel(props: {
                   color={DEFAULT_PROFILE_ACCENT}
                   size="lg"
                   title={name || 'Profile'}
+                  animate={false}
                 />
               )}
             </button>
@@ -362,10 +369,10 @@ export function SettingsPanel(props: {
             <h2>About</h2>
             <Blob shape="cloud" color={OPENBOT_BRAND_COLOR} eyes="dashes" size="lg" animate={false} />
             <p className="ob-settings-lead">
-              OpenBot runs persistent AI bots with isolated virtual computers on your machine. Model API keys stay on the
-              server; the browser never receives provider credentials.
+              OpenBot — created by Paul Dimov. Persistent AI bots with isolated virtual computers on your machine. Model
+              API keys stay on the server; the browser never receives provider credentials.
             </p>
-            <p className="ob-history">Help: create a bot with +, message it in the center, use Routines on the right.</p>
+            <p className="ob-history">© Paul Dimov. Approvals and Computers live in the left rail shortcuts.</p>
           </div>
         ) : null}
       </div>
