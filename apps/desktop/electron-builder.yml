@@ -98,12 +98,14 @@ linux:
   executableName: openbot
   artifactName: OpenBot-${version}.${ext}
   synopsis: OpenBot desktop agent
-  description: OpenBot local desktop app with embedded PostgreSQL (simulated VM by default).
+  description: OpenBot local desktop app with embedded PostgreSQL (local computer workspace by default).
+  # electron-builder 26+: desktop entry lives under `entry`
   desktop:
-    Name: OpenBot
-    Comment: OpenBot desktop agent
-    Categories: Development;
-    StartupWMClass: OpenBot
+    entry:
+      Name: OpenBot
+      Comment: OpenBot desktop agent
+      Categories: Development;
+      StartupWMClass: OpenBot
   target:
     - target: AppImage
       arch:
