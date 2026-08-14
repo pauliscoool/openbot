@@ -33,11 +33,11 @@ export function RightPanel(props: {
   onTestRun: () => void;
   onAddTrigger: () => void;
 }) {
-  if (props.collapsed || !props.agent) return null;
+  if (!props.agent) return null;
   const agent = props.agent;
 
   return (
-    <aside className="ob-right">
+    <aside className={`ob-right${props.collapsed ? ' is-collapsed' : ''}`} aria-hidden={props.collapsed}>
       {props.mode === 'routine' ? (
         <header className="ob-right-head edit ob-drag">
           <button type="button" className="ob-icon-btn ob-no-drag" onClick={() => props.onMode('computer')}>
@@ -212,12 +212,21 @@ function SettingsPane(props: { agent: AgentRow; onPatch: (patch: Partial<AgentRo
   return (
     <div className="ob-settings">
       <button type="button" className="ob-hero" onClick={() => setPicker((v) => !v)} title="Change blob">
-        <Blob shape={avatar.shape} color={props.agent.accent} eyes={avatar.eyes} size="xl" animate={false} />
+        <Blob
+          shape={avatar.shape}
+          color={props.agent.accent}
+          eyes={avatar.eyes}
+          size="xl"
+          animate={false}
+          morph
+          particles
+        />
       </button>
       {picker ? (
         <BlobPicker
           avatar={avatar}
           accent={props.agent.accent}
+          chrome
           onChange={(next: { avatar: BlobAvatar; accent: string }) => {
             props.onPatch({ avatar: serializeBlobAvatar(next.avatar), accent: next.accent });
           }}

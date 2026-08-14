@@ -8,12 +8,14 @@ import {
   DEFAULT_BOT_AVATAR,
   OPENBOT_BRAND_COLOR,
   serializeBlobAvatar,
+  type BlobAvatar,
 } from '@openbot/ui';
 import { api } from '@/lib/api';
 import { CommandPalette } from '../command-palette';
 import { BotContextMenu, type BotContextMenuState } from './bot-context-menu';
 import { BotRail } from './bot-rail';
 import { ChatColumn } from './chat-column';
+import { CreateBotWidget } from './create-bot-widget';
 import { IconComputer } from './icons';
 import { readRailPrefs, setPinned, toggleId, writeRailPrefs, type RailPrefs } from './rail-prefs';
 import { RightPanel } from './right-panel';
@@ -74,13 +76,16 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [createName, setCreateName] = useState('');
   const [createTitle, setCreateTitle] = useState('');
   const [createDescription, setCreateDescription] = useState('');
+  const [createAvatar, setCreateAvatar] = useState<BlobAvatar>({ ...DEFAULT_BOT_AVATAR });
+  const [createAccent, setCreateAccent] = useState(DEFAULT_BOT_ACCENT);
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [railPrefs, setRailPrefs] = useState<RailPrefs>({ pinned: [], unread: [], hidden: [] });
   const [ctxMenu, setCtxMenu] = useState<BotContextMenuState | null>(null);
 
   const agent = agents.find((a) => a.id === selectedId) ?? null;
-  const showRight = chatRoute && Boolean(agent) && !rightCollapsed;
+  const hasRight = chatRoute && Boolean(agent);
+  const showRight = hasRight && !rightCollapsed;
 
   useEffect(() => {
     setRailCollapsed(readFlag('openbot.railCollapsed'));
@@ -115,6 +120,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     setCreateName('');
     setCreateTitle('');
     setCreateDescription('');
+    setCreateAvatar({ ...DEFAULT_BOT_AVATAR });
+    setCreateAccent(DEFAULT_BOT_ACCENT);
     setCreateError(null);
     setModal('create-bot');
   }
@@ -227,6 +234,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     name?: string;
     title?: string;
     description?: string;
+    accent?: string;
+    avatar?: BlobAvatar;
     openSettings?: boolean;
   }) {
     if (!opts?.allowDemo && !skipProviderGate) {
@@ -236,6 +245,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     const name = (opts?.name ?? createName).trim();
     const description = (opts?.description ?? createDescription).trim();
     const title = (opts?.title ?? createTitle).trim();
+    const accent = opts?.accent ?? createAccent;
+    const avatar = opts?.avatar ?? createAvatar;
     if (!name) {
       setCreateError('Name is required.');
       setModal('create-bot');
@@ -255,8 +266,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           name,
           title,
           description,
-          accent: DEFAULT_BOT_ACCENT,
-          avatar: serializeBlobAvatar(DEFAULT_BOT_AVATAR),
+          accent,
+          avatar: serializeBlobAvatar(avatar),
           systemInstructions: 'You are a careful OpenBot teammate. Prefer small verified steps.',
         }),
       });
@@ -270,6 +281,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       setCreateName('');
       setCreateTitle('');
       setCreateDescription('');
+      setCreateAvatar({ ...DEFAULT_BOT_AVATAR });
+      setCreateAccent(DEFAULT_BOT_ACCENT);
       router.push(`/agents/${res.id}`);
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : 'Could not create bot.');
@@ -419,7 +432,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const shellClass = [
     'ob-shell',
     railCollapsed ? 'rail-collapsed' : '',
-    showRight ? '' : 'right-hidden',
+    hasRight ? '' : 'right-hidden',
+    hasRight && !showRight ? 'right-collapsed' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -652,59 +666,24 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       ) : null}
       {modal === 'create-bot' ? (
         <div className="ob-modal-back" onClick={() => !creating && setModal(null)}>
-          <div className="ob-modal" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Create new Bot</h2>
-            <p style={{ margin: '8px 0 0', color: 'var(--color-text-secondary)', fontSize: 13 }}>
-              Name and description are required before the bot is created.
-            </p>
-            <div className="ob-create-form">
-              <div className="ob-field">
-                <label htmlFor="ob-create-name">Name</label>
-                <input
-                  id="ob-create-name"
-                  autoFocus
-                  value={createName}
-                  onChange={(e) => setCreateName(e.target.value)}
-                  placeholder="e.g. Research assistant"
-                  disabled={creating}
-                />
-              </div>
-              <div className="ob-field">
-                <label htmlFor="ob-create-title">Title (optional)</label>
-                <input
-                  id="ob-create-title"
-                  value={createTitle}
-                  onChange={(e) => setCreateTitle(e.target.value)}
-                  placeholder="Short role line"
-                  disabled={creating}
-                />
-              </div>
-              <div className="ob-field">
-                <label htmlFor="ob-create-desc">Description</label>
-                <textarea
-                  id="ob-create-desc"
-                  value={createDescription}
-                  onChange={(e) => setCreateDescription(e.target.value)}
-                  placeholder="What should this bot help with?"
-                  disabled={creating}
-                />
-              </div>
-              {createError ? <p className="ob-create-error">{createError}</p> : null}
-              <div className="ob-create-actions">
-                <button type="button" className="ob-btn" disabled={creating} onClick={() => setModal(null)}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="ob-btn primary"
-                  disabled={creating}
-                  onClick={() => void createBot({ openSettings: true })}
-                >
-                  {creating ? 'Creating…' : 'Create'}
-                </button>
-              </div>
-            </div>
-          </div>
+          <CreateBotWidget
+            name={createName}
+            title={createTitle}
+            description={createDescription}
+            avatar={createAvatar}
+            accent={createAccent}
+            error={createError}
+            creating={creating}
+            onName={setCreateName}
+            onTitle={setCreateTitle}
+            onDescription={setCreateDescription}
+            onIdentity={(next) => {
+              setCreateAvatar(next.avatar);
+              setCreateAccent(next.accent);
+            }}
+            onCancel={() => setModal(null)}
+            onCreate={() => void createBot({ openSettings: true })}
+          />
         </div>
       ) : null}
       {ctxMenu ? (
