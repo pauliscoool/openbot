@@ -1,0 +1,23 @@
+{
+  "name": "@openbot/tool-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openbot/permissions": "workspace:*",
+    "@openbot/shared": "workspace:*",
+    "@openbot/tool-definitions": "workspace:*",
+    "@openbot/vm-runtime": "workspace:*",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

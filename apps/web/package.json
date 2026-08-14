@@ -1,0 +1,16 @@
+{
+  "name": "@openbot/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenBot Windows desktop app and NSIS installer",
+  "author": "OpenBot",
+  "main": "dist/main.cjs",
+  "dependencies": {
+    "@openbot/agent-runtime": "workspace:*",
+    "@openbot/api": "workspace:*",
+    "@openbot/config": "workspace:*",
+    "@openbot/database": "workspace:*",
+    "@openbot/event-bus": "workspace:*",
+    "postgres": "^3.4.7"
+  }
+}

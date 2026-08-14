@@ -1,0 +1,115 @@
+appId: com.openbot.app
+productName: OpenBot
+copyright: Copyright OpenBot contributors
+directories:
+  output: ../../release
+  buildResources: build
+files:
+  - dist/main.cjs
+  - dist/preload.cjs
+  - dist/splash.html
+  # Runtime BrowserWindow / Tray icon lookup (app.getAppPath()/build/icon.png)
+  - build/icon.png
+extraResources:
+  - from: dist/runtime.cjs
+    to: runtime.cjs
+  - from: dist/schema.sql
+    to: schema.sql
+  - from: dist/pgsql
+    to: pgsql
+  - from: dist/web/package.json
+    to: web/package.json
+  - from: dist/web/next.config.mjs
+    to: web/next.config.mjs
+  - from: dist/web/.next
+    to: web/.next
+  - from: dist/web/node_modules
+    to: web/node_modules
+    filter:
+      - "**/*"
+  # Packaged tray / window icon (process.resourcesPath/icon.png)
+  - from: build/icon.png
+    to: icon.png
+  - from: build/icon.ico
+    to: icon.ico
+asar: true
+npmRebuild: false
+electronLanguages:
+  - en-US
+
+# Brand icons: build/icon.svg → icon.png / icon.ico / icons/*.png (purple cloud #7C3AED).
+# Regenerate: python scripts/generate-brand-icons.py
+
+# --- Windows (NSIS) ---
+win:
+  icon: build/icon.ico
+  executableName: OpenBot
+  artifactName: OpenBot-Setup-${version}.${ext}
+  signAndEditExecutable: true
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: OpenBot
+  installerLanguages:
+    - en_US
+  language: 1033
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+  license: ../../LICENSE
+
+# --- macOS (DMG + ZIP; unsigned local builds) ---
+# Embedded Postgres is arch-specific: build.mjs copies darwin-arm64 / darwin-x64 per arch
+# before each electron-builder invocation. Prefer building on a Mac.
+# electron-builder converts icon.png → .icns (no iconutil required on Windows CI).
+mac:
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+  artifactName: OpenBot-${version}-${arch}.${ext}
+  # Local/dev: do not require an Apple Developer identity (Gatekeeper will still warn).
+  forceCodeSigning: false
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+dmg:
+  artifactName: OpenBot-${version}-${arch}.${ext}
+  title: OpenBot ${version}
+
+# --- Linux (AppImage + deb) ---
+# Multi-size PNGs under build/icons/ for desktop entry / AppImage
+linux:
+  icon: build/icons
+  category: Development
+  executableName: openbot
+  artifactName: OpenBot-${version}.${ext}
+  synopsis: OpenBot desktop agent
+  description: OpenBot local desktop app with embedded PostgreSQL (simulated VM by default).
+  desktop:
+    Name: OpenBot
+    Comment: OpenBot desktop agent
+    Categories: Development;
+    StartupWMClass: OpenBot
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+
+compression: store

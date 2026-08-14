@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>OpenBot</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #07080a;
+        color: #f5f5f5;
+        font-family: "Segoe UI", sans-serif;
+        display: grid;
+        place-items: center;
+      }
+      .mark {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 16px;
+        display: block;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-align: center;
+      }
+      p {
+        margin: 8px 0 0;
+        color: #a3a3a3;
+        font-size: 13px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div>
+      <!-- Purple cloud blob — matches packages/ui Blob shape="cloud" -->
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+        <path
+          d="M38 22c10-12 28-14 40-4 8 6 12 16 11 26 12 4 19 16 16 28-3 14-16 22-32 22H32c-16 0-28-10-28-24 0-10 6-19 16-23 0-10 8-20 18-25z"
+          fill="#7C3AED"
+        />
+        <rect x="31" y="43" width="14" height="6" rx="3" fill="#f5f5f5" />
+        <rect x="55" y="43" width="14" height="6" rx="3" fill="#f5f5f5" />
+      </svg>
+      <h1>OpenBot</h1>
+      <p>Starting the local app…</p>
+    </div>
+  </body>
+</html>

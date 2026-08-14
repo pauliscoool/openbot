@@ -1,0 +1,39 @@
+{
+  "name": "openbot",
+  "private": true,
+  "description": "Local desktop AI agents with their own computers",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pauliscoool/openbot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pauliscoool/openbot/issues"
+  },
+  "homepage": "https://github.com/pauliscoool/openbot#readme",
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@openbot/api --filter=@openbot/worker --filter=@openbot/web",
+    "desktop:dev": "pnpm --filter @openbot/desktop dev",
+    "dist:win": "pnpm --filter @openbot/desktop dist:win",
+    "dist:mac": "pnpm --filter @openbot/desktop dist:mac",
+    "dist:linux": "pnpm --filter @openbot/desktop dist:linux",
+    "dev:api": "pnpm --filter @openbot/api dev",
+    "dev:web": "pnpm --filter @openbot/web dev",
+    "dev:worker": "pnpm --filter @openbot/worker dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test --filter=!@openbot/e2e",
+    "db:migrate": "pnpm --filter @openbot/database migrate",
+    "db:generate": "pnpm --filter @openbot/database generate",
+    "doctor": "pnpm --filter @openbot/cli start doctor",
+    "vm:build": "docker build -t openbot-guest:local -f infrastructure/vm-images/openbot-guest/Dockerfile ."
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  }
+}

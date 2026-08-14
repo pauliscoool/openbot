@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tests/*"
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - '@embedded-postgres/windows-x64'
+  - electron-winstaller

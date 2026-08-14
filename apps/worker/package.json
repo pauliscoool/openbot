@@ -1,0 +1,26 @@
+{
+  "name": "@openbot/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openbot/agent-runtime": "workspace:*",
+    "@openbot/config": "workspace:*",
+    "@openbot/database": "workspace:*",
+    "@openbot/event-bus": "workspace:*",
+    "@openbot/shared": "workspace:*",
+    "bullmq": "^5.52.2",
+    "ioredis": "^5.6.1",
+    "pino": "^9.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

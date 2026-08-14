@@ -1,0 +1,97 @@
+/* Idle blob motion — eyes blink / glance; tiny body nudge. Shape paths stay static. */
+
+.ob-blob-root.ob-blob-animate .ob-blob-body {
+  animation: ob-blob-nudge 5.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-animate .ob-blob-gaze {
+  animation: ob-blob-gaze 8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-animate .ob-blob-eyes {
+  animation: ob-blob-blink 4.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes ob-blob-nudge {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(0);
+  }
+  55% {
+    transform: translateY(1.2px);
+  }
+  65% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes ob-blob-gaze {
+  0%,
+  18%,
+  100% {
+    transform: translateX(0);
+  }
+  28% {
+    transform: translateX(-2.2px);
+  }
+  42% {
+    transform: translateX(-2.2px);
+  }
+  52% {
+    transform: translateX(0);
+  }
+  64% {
+    transform: translateX(2.4px);
+  }
+  78% {
+    transform: translateX(2.4px);
+  }
+  88% {
+    transform: translateX(0);
+  }
+}
+
+/* Occasional blink: eyes scale shut briefly mid-cycle */
+@keyframes ob-blob-blink {
+  0%,
+  41%,
+  49%,
+  100% {
+    transform: scaleY(1);
+  }
+  44%,
+  46% {
+    transform: scaleY(0.12);
+  }
+  /* double-blink sometimes */
+  82%,
+  90% {
+    transform: scaleY(1);
+  }
+  84% {
+    transform: scaleY(0.12);
+  }
+  86% {
+    transform: scaleY(1);
+  }
+  88% {
+    transform: scaleY(0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-blob-root.ob-blob-animate .ob-blob-body,
+  .ob-blob-root.ob-blob-animate .ob-blob-gaze,
+  .ob-blob-root.ob-blob-animate .ob-blob-eyes {
+    animation: none !important;
+  }
+}

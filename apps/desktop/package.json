@@ -1,0 +1,33 @@
+{
+  "name": "@openbot/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenBot desktop app (Windows NSIS, macOS DMG/ZIP, Linux AppImage/deb)",
+  "author": "OpenBot",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "node scripts/build.mjs --dev && electron .",
+    "dist:win": "node scripts/build.mjs --win",
+    "dist:mac": "node scripts/build.mjs --mac",
+    "dist:linux": "node scripts/build.mjs --linux"
+  },
+  "dependencies": {
+    "@openbot/agent-runtime": "workspace:*",
+    "@openbot/api": "workspace:*",
+    "@openbot/config": "workspace:*",
+    "@openbot/database": "workspace:*",
+    "@openbot/event-bus": "workspace:*",
+    "postgres": "^3.4.7"
+  },
+  "devDependencies": {
+    "@embedded-postgres/darwin-arm64": "18.4.0-beta.17",
+    "@embedded-postgres/darwin-x64": "18.4.0-beta.17",
+    "@embedded-postgres/linux-x64": "18.4.0-beta.17",
+    "@embedded-postgres/windows-x64": "^18.4.0-beta.17",
+    "@types/node": "^22.15.21",
+    "electron": "^36.4.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.5",
+    "typescript": "^5.8.3"
+  }
+}

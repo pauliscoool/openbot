@@ -1,0 +1,5 @@
+# Default owners for OpenBot.
+# Pull requests will request review from these users.
+# Direct pushes to main are disallowed by branch protection — use PRs.
+
+* @pauliscoool

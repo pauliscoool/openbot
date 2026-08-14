@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/pauliscoool/openbot/security/advisories/new
+    about: Report security issues privately — do not file a public issue.
+  - name: Docs
+    url: https://github.com/pauliscoool/openbot/tree/main/docs
+    about: Architecture and local development guides.

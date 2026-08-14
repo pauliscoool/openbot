@@ -1,0 +1,9 @@
+node_modules
+.turbo
+.next
+dist
+pnpm-lock.yaml
+coverage
+data
+storage
+artifacts

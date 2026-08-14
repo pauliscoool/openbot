@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: openbot
+      POSTGRES_PASSWORD: openbot
+      POSTGRES_DB: openbot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openbot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    env_file: .env
+    environment:
+      OPENBOT_DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      OPENBOT_REDIS_URL: redis://redis:6379
+    ports:
+      - "3100:3100"
+    volumes:
+      - openbot-storage:/app/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    env_file: .env
+    environment:
+      OPENBOT_DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
+      OPENBOT_REDIS_URL: redis://redis:6379
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - openbot-storage:/app/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+    environment:
+      OPENBOT_API_URL: http://api:3100
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+  # Build the guest VM image: docker compose --profile vm build guest
+  # Do not publish guest ports to 0.0.0.0.
+  guest:
+    profiles: ["vm"]
+    image: openbot-guest:local
+    build:
+      context: .
+      dockerfile: infrastructure/vm-images/openbot-guest/Dockerfile
+    command: ["true"]
+
+  # Optional egress proxy for ALLOWLIST_ONLY. docker compose --profile net up -d squid
+  squid:
+    profiles: ["net"]
+    image: ubuntu/squid:latest
+    volumes:
+      - ./infrastructure/docker/squid.conf:/etc/squid/squid.conf:ro
+
+volumes:
+  pgdata:
+  openbot-storage:
