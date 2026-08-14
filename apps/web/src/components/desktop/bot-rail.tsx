@@ -12,6 +12,7 @@ import {
   IconSearch,
 } from './icons';
 import type { AgentRow, Me, TaskRow } from './types';
+import type { RailPrefs } from './rail-prefs';
 
 const WORKING_TASK = new Set([
   'CREATED',
@@ -51,6 +52,18 @@ function timeLabel(iso: string): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+function sortRailAgents(agents: AgentRow[], prefs: RailPrefs): AgentRow[] {
+  const pinRank = new Map(prefs.pinned.map((id, i) => [id, i]));
+  return [...agents].sort((a, b) => {
+    const ap = pinRank.has(a.id);
+    const bp = pinRank.has(b.id);
+    if (ap && bp) return (pinRank.get(a.id)! - pinRank.get(b.id)!);
+    if (ap) return -1;
+    if (bp) return 1;
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
+}
+
 export function BotRail(props: {
   me: Me | null;
   agents: AgentRow[];
@@ -60,6 +73,7 @@ export function BotRail(props: {
   collapsed: boolean;
   shortcut: 'approvals' | 'computers' | null;
   profileOpen: boolean;
+  railPrefs: RailPrefs;
   onQuery: (q: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -72,12 +86,23 @@ export function BotRail(props: {
   onAbout: () => void;
   onHelp: () => void;
   onLogout: () => void;
+  onContextMenu: (agentId: string, x: number, y: number) => void;
 }) {
-  const filtered = props.agents.filter((a) => a.name.toLowerCase().includes(props.query.toLowerCase()));
+  const visible = props.agents.filter((a) => !props.railPrefs.hidden.includes(a.id));
+  const filtered = sortRailAgents(
+    visible.filter((a) => a.name.toLowerCase().includes(props.query.toLowerCase())),
+    props.railPrefs,
+  );
   const latestByAgent = new Map<string, TaskRow>();
   for (const t of props.tasks) {
     if (!latestByAgent.has(t.agentId)) latestByAgent.set(t.agentId, t);
   }
+
+  const openCtx = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    props.onContextMenu(id, e.clientX, e.clientY);
+  };
 
   const profile = (
     <ProfileMenu
@@ -113,13 +138,15 @@ export function BotRail(props: {
           {filtered.map((a) => {
             const avatar = parseBlobAvatar(a.avatar);
             const status = railStatusDot(a, props.tasks);
+            const unread = props.railPrefs.unread.includes(a.id);
             return (
               <button
                 key={a.id}
                 type="button"
-                className={a.id === props.selectedId ? 'selected' : ''}
+                className={`${a.id === props.selectedId ? 'selected' : ''}${unread ? ' unread' : ''}`}
                 title={a.name}
                 onClick={() => props.onSelect(a.id)}
+                onContextMenu={(e) => openCtx(e, a.id)}
               >
                 <Blob
                   shape={avatar.shape}
@@ -177,19 +204,26 @@ export function BotRail(props: {
       <div className="ob-bot-list ob-no-drag">
         {filtered.length === 0 ? (
           <p className="ob-bot-snip" style={{ padding: '12px 8px' }}>
-            {props.agents.length === 0 ? 'No bots yet. Press + to create one.' : 'No matches.'}
+            {props.agents.length === 0
+              ? 'No bots yet. Press + to create one.'
+              : visible.length === 0
+                ? 'All bots are hidden. Create a new one or restore from prefs.'
+                : 'No matches.'}
           </p>
         ) : (
           filtered.map((a) => {
             const avatar = parseBlobAvatar(a.avatar);
             const latest = latestByAgent.get(a.id);
             const status = railStatusDot(a, props.tasks);
+            const unread = props.railPrefs.unread.includes(a.id);
+            const pinned = props.railPrefs.pinned.includes(a.id);
             return (
               <button
                 key={a.id}
                 type="button"
-                className={`ob-bot-row${a.id === props.selectedId ? ' selected' : ''}`}
+                className={`ob-bot-row${a.id === props.selectedId ? ' selected' : ''}${unread ? ' unread' : ''}${pinned ? ' pinned' : ''}`}
                 onClick={() => props.onSelect(a.id)}
+                onContextMenu={(e) => openCtx(e, a.id)}
               >
                 <Blob
                   shape={avatar.shape}
@@ -206,6 +240,7 @@ export function BotRail(props: {
                   </div>
                   <div className="ob-bot-snip">{latest?.title || a.title || 'Good to meet you.'}</div>
                 </div>
+                {unread ? <span className="ob-unread-dot" aria-hidden /> : null}
               </button>
             );
           })

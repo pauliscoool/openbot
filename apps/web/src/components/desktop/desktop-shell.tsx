@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Blob,
   DEFAULT_BOT_ACCENT,
@@ -11,9 +11,11 @@ import {
 } from '@openbot/ui';
 import { api } from '@/lib/api';
 import { CommandPalette } from '../command-palette';
+import { BotContextMenu, type BotContextMenuState } from './bot-context-menu';
 import { BotRail } from './bot-rail';
 import { ChatColumn } from './chat-column';
 import { IconComputer } from './icons';
+import { readRailPrefs, setPinned, toggleId, writeRailPrefs, type RailPrefs } from './rail-prefs';
 import { RightPanel } from './right-panel';
 import { SettingsPanel } from './settings-panel';
 import type { AgentRow, EventRow, Me, RightMode, RoutineRow, SelectableModel, TaskRow } from './types';
@@ -38,6 +40,7 @@ function writeFlag(key: string, value: boolean) {
 export function DesktopShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const selectedId = useMemo(() => {
     const m = path.match(/^\/agents\/([^/]+)$/);
     return m?.[1] && m[1] !== 'new' ? m[1] : null;
@@ -59,12 +62,22 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [modal, setModal] = useState<'plugins' | 'about' | 'help' | 'trigger' | 'settings' | 'providers-gate' | null>(null);
+  const [modal, setModal] = useState<
+    'plugins' | 'about' | 'help' | 'trigger' | 'settings' | 'providers-gate' | 'create-bot' | null
+  >(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [pendingImage, setPendingImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [settingsSection, setSettingsSection] = useState<'profile' | 'providers' | 'about'>('profile');
   const [pendingCreateAfterGate, setPendingCreateAfterGate] = useState(false);
+  const [skipProviderGate, setSkipProviderGate] = useState(false);
+  const [createName, setCreateName] = useState('');
+  const [createTitle, setCreateTitle] = useState('');
+  const [createDescription, setCreateDescription] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [railPrefs, setRailPrefs] = useState<RailPrefs>({ pinned: [], unread: [], hidden: [] });
+  const [ctxMenu, setCtxMenu] = useState<BotContextMenuState | null>(null);
 
   const agent = agents.find((a) => a.id === selectedId) ?? null;
   const showRight = chatRoute && Boolean(agent) && !rightCollapsed;
@@ -75,11 +88,36 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    setRailPrefs(readRailPrefs(me?.id));
+  }, [me?.id]);
+
+  useEffect(() => {
+    if (searchParams.get('createBot') === '1') {
+      openCreateDialog();
+      router.replace(path === '/' ? '/' : path.split('?')[0] || '/');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once from query
+  }, [searchParams]);
+
+  useEffect(() => {
     if (!profileOpen) return;
     const close = () => setProfileOpen(false);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [profileOpen]);
+
+  function persistRailPrefs(next: RailPrefs) {
+    setRailPrefs(next);
+    writeRailPrefs(me?.id, next);
+  }
+
+  function openCreateDialog() {
+    setCreateName('');
+    setCreateTitle('');
+    setCreateDescription('');
+    setCreateError(null);
+    setModal('create-bot');
+  }
 
   async function loadAgents() {
     const r = await api<{ agents: AgentRow[] }>('/api/v1/agents');
@@ -169,36 +207,123 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       .catch(() => undefined);
   }, [routine?.id]);
 
-  async function createBot(opts?: { allowDemo?: boolean }) {
-    if (!opts?.allowDemo) {
-      try {
-        const status = await api<{ configuredCount: number; demo: boolean }>('/api/v1/providers');
-        if (status.configuredCount === 0) {
-          setPendingCreateAfterGate(true);
-          setSettingsSection('providers');
-          setModal('providers-gate');
-          return;
-        }
-      } catch {
-        /* proceed if providers API unavailable */
+  async function ensureProvidersOrGate(): Promise<boolean> {
+    try {
+      const status = await api<{ configuredCount: number; demo: boolean }>('/api/v1/providers');
+      if (status.configuredCount === 0) {
+        setPendingCreateAfterGate(true);
+        setSettingsSection('providers');
+        setModal('providers-gate');
+        return false;
       }
+    } catch {
+      /* proceed if providers API unavailable */
     }
+    return true;
+  }
+
+  async function createBot(opts?: {
+    allowDemo?: boolean;
+    name?: string;
+    title?: string;
+    description?: string;
+    openSettings?: boolean;
+  }) {
+    if (!opts?.allowDemo && !skipProviderGate) {
+      const ok = await ensureProvidersOrGate();
+      if (!ok) return;
+    }
+    const name = (opts?.name ?? createName).trim();
+    const description = (opts?.description ?? createDescription).trim();
+    const title = (opts?.title ?? createTitle).trim();
+    if (!name) {
+      setCreateError('Name is required.');
+      setModal('create-bot');
+      return;
+    }
+    if (!description) {
+      setCreateError('Description is required.');
+      setModal('create-bot');
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const res = await api<{ id: string; agent: AgentRow }>('/api/v1/agents', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          title,
+          description,
+          accent: DEFAULT_BOT_ACCENT,
+          avatar: serializeBlobAvatar(DEFAULT_BOT_AVATAR),
+          systemInstructions: 'You are a careful OpenBot teammate. Prefer small verified steps.',
+        }),
+      });
+      await loadAgents();
+      setMode(opts?.openSettings ? 'settings' : 'computer');
+      setRightCollapsed(false);
+      writeFlag('openbot.inspectorCollapsed', false);
+      setModal(null);
+      setPendingCreateAfterGate(false);
+      setSkipProviderGate(false);
+      setCreateName('');
+      setCreateTitle('');
+      setCreateDescription('');
+      router.push(`/agents/${res.id}`);
+    } catch (e) {
+      setCreateError(e instanceof Error ? e.message : 'Could not create bot.');
+      setModal('create-bot');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function duplicateBot(source: AgentRow) {
+    setCtxMenu(null);
+    const ok = await ensureProvidersOrGate();
+    if (!ok) return;
     const res = await api<{ id: string; agent: AgentRow }>('/api/v1/agents', {
       method: 'POST',
       body: JSON.stringify({
-        name: 'New Bot',
-        accent: DEFAULT_BOT_ACCENT,
-        avatar: serializeBlobAvatar(DEFAULT_BOT_AVATAR),
+        name: `${source.name} copy`,
+        title: source.title ?? '',
+        description: source.description || `Copy of ${source.name}`,
+        accent: source.accent,
+        avatar: source.avatar ?? serializeBlobAvatar(DEFAULT_BOT_AVATAR),
         systemInstructions: 'You are a careful OpenBot teammate. Prefer small verified steps.',
+        modelProvider: source.modelProvider,
+        model: source.model,
       }),
     });
     await loadAgents();
     setMode('computer');
     setRightCollapsed(false);
     writeFlag('openbot.inspectorCollapsed', false);
-    setModal(null);
-    setPendingCreateAfterGate(false);
     router.push(`/agents/${res.id}`);
+  }
+
+  async function deleteBot(id: string) {
+    setCtxMenu(null);
+    const target = agents.find((a) => a.id === id);
+    const label = target?.name ?? 'this bot';
+    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return;
+    await api(`/api/v1/agents/${id}`, { method: 'DELETE' });
+    persistRailPrefs({
+      pinned: railPrefs.pinned.filter((x) => x !== id),
+      unread: railPrefs.unread.filter((x) => x !== id),
+      hidden: railPrefs.hidden.filter((x) => x !== id),
+    });
+    await loadAgents();
+    if (selectedId === id) {
+      setMode('computer');
+      router.push('/');
+    }
+  }
+
+  function markSelectedRead(id: string) {
+    if (!railPrefs.unread.includes(id)) return;
+    persistRailPrefs({ ...railPrefs, unread: railPrefs.unread.filter((x) => x !== id) });
   }
 
   async function send() {
@@ -310,13 +435,19 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
         collapsed={railCollapsed}
         shortcut={shortcut}
         profileOpen={profileOpen}
+        railPrefs={railPrefs}
         onQuery={setQuery}
         onSelect={(id) => {
           setProfileOpen(false);
+          setCtxMenu(null);
+          markSelectedRead(id);
           setMode('computer');
           router.push(`/agents/${id}`);
         }}
-        onCreate={() => void createBot()}
+        onCreate={() => {
+          setCtxMenu(null);
+          openCreateDialog();
+        }}
         onApprovals={() => router.push('/approvals')}
         onComputers={() => router.push('/computers')}
         onPlugins={() => setModal('plugins')}
@@ -340,6 +471,21 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           setModal('help');
         }}
         onLogout={() => void logout()}
+        onContextMenu={(agentId, x, y) => {
+          setProfileOpen(false);
+          markSelectedRead(agentId);
+          setCtxMenu({
+            agentId,
+            x,
+            y,
+            pinned: railPrefs.pinned.includes(agentId),
+            unread: railPrefs.unread.includes(agentId),
+          });
+          if (selectedId !== agentId) {
+            setMode('computer');
+            router.push(`/agents/${agentId}`);
+          }
+        }}
       />
       {chatRoute ? (
         <ChatColumn
@@ -367,7 +513,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       ) : (
         <div className="ob-page">{children}</div>
       )}
-      {agent ? (
+      {agent && !showRight ? (
         <button
           type="button"
           className="ob-titlebar-computer ob-no-drag"
@@ -379,7 +525,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
             writeFlag('openbot.inspectorCollapsed', false);
           }}
         >
-          <IconComputer size={15} />
+          <IconComputer size={16} />
         </button>
       ) : null}
       <RightPanel
@@ -431,7 +577,9 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
                 void loadModels();
               }}
               onContinueDemo={() => {
-                void createBot({ allowDemo: true });
+                setSkipProviderGate(true);
+                setPendingCreateAfterGate(false);
+                setModal('create-bot');
               }}
             />
             {modal === 'providers-gate' && pendingCreateAfterGate ? (
@@ -440,10 +588,14 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   className="ob-btn primary"
                   onClick={() => {
-                    void loadModels().then(() => createBot({ allowDemo: true }));
+                    void loadModels().then(() => {
+                      setSkipProviderGate(true);
+                      setPendingCreateAfterGate(false);
+                      setModal('create-bot');
+                    });
                   }}
                 >
-                  Create bot
+                  Continue
                 </button>
               </div>
             ) : null}
@@ -469,7 +621,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       ) : null}
       {modal === 'help' ? (
         <Modal title="Help" onClose={() => setModal(null)}>
-          Create a bot with +, message it in the center, and use Routines on the right for recurring tasks. Approvals and Computers are in the shortcut tiles.
+          Create a bot with + (name and description required), message it in the center, and use Routines on the right for recurring tasks. Right-click a bot in the sidebar for pin, edit, duplicate, or delete. Approvals and Computers are in the shortcut tiles.
         </Modal>
       ) : null}
       {modal === 'trigger' ? (
@@ -498,7 +650,108 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       ) : null}
-      <CommandPalette />
+      {modal === 'create-bot' ? (
+        <div className="ob-modal-back" onClick={() => !creating && setModal(null)}>
+          <div className="ob-modal" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Create new Bot</h2>
+            <p style={{ margin: '8px 0 0', color: 'var(--color-text-secondary)', fontSize: 13 }}>
+              Name and description are required before the bot is created.
+            </p>
+            <div className="ob-create-form">
+              <div className="ob-field">
+                <label htmlFor="ob-create-name">Name</label>
+                <input
+                  id="ob-create-name"
+                  autoFocus
+                  value={createName}
+                  onChange={(e) => setCreateName(e.target.value)}
+                  placeholder="e.g. Research assistant"
+                  disabled={creating}
+                />
+              </div>
+              <div className="ob-field">
+                <label htmlFor="ob-create-title">Title (optional)</label>
+                <input
+                  id="ob-create-title"
+                  value={createTitle}
+                  onChange={(e) => setCreateTitle(e.target.value)}
+                  placeholder="Short role line"
+                  disabled={creating}
+                />
+              </div>
+              <div className="ob-field">
+                <label htmlFor="ob-create-desc">Description</label>
+                <textarea
+                  id="ob-create-desc"
+                  value={createDescription}
+                  onChange={(e) => setCreateDescription(e.target.value)}
+                  placeholder="What should this bot help with?"
+                  disabled={creating}
+                />
+              </div>
+              {createError ? <p className="ob-create-error">{createError}</p> : null}
+              <div className="ob-create-actions">
+                <button type="button" className="ob-btn" disabled={creating} onClick={() => setModal(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="ob-btn primary"
+                  disabled={creating}
+                  onClick={() => void createBot({ openSettings: true })}
+                >
+                  {creating ? 'Creating…' : 'Create'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {ctxMenu ? (
+        <BotContextMenu
+          menu={ctxMenu}
+          onClose={() => setCtxMenu(null)}
+          onPin={() => {
+            const id = ctxMenu.agentId;
+            persistRailPrefs({
+              ...railPrefs,
+              pinned: setPinned(railPrefs.pinned, id, !railPrefs.pinned.includes(id)),
+            });
+            setCtxMenu(null);
+          }}
+          onUnread={() => {
+            const id = ctxMenu.agentId;
+            persistRailPrefs({ ...railPrefs, unread: toggleId(railPrefs.unread, id) });
+            setCtxMenu(null);
+          }}
+          onEditProfile={() => {
+            const id = ctxMenu.agentId;
+            setCtxMenu(null);
+            setMode('settings');
+            setRightCollapsed(false);
+            writeFlag('openbot.inspectorCollapsed', false);
+            if (selectedId !== id) router.push(`/agents/${id}`);
+          }}
+          onDuplicate={() => {
+            const source = agents.find((a) => a.id === ctxMenu.agentId);
+            if (source) void duplicateBot(source);
+            else setCtxMenu(null);
+          }}
+          onCopyId={() => {
+            const id = ctxMenu.agentId;
+            void navigator.clipboard?.writeText(id).catch(() => undefined);
+            setCtxMenu(null);
+          }}
+          onHide={() => {
+            const id = ctxMenu.agentId;
+            persistRailPrefs({ ...railPrefs, hidden: [...railPrefs.hidden.filter((x) => x !== id), id] });
+            setCtxMenu(null);
+            if (selectedId === id) router.push('/');
+          }}
+          onDelete={() => void deleteBot(ctxMenu.agentId)}
+        />
+      ) : null}
+      <CommandPalette onCreateBot={openCreateDialog} />
     </div>
   );
 }
