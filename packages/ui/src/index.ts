@@ -16,5 +16,5 @@ export {
 export type { BlobShape, BlobSwatchName, BlobSize, BlobEyes, BlobAvatar } from './blob/palette';
 export { BLOB_PATHS } from './blob/shapes';
 export { Blob } from './blob/Blob';
-export type { BlobStatus } from './blob/Blob';
+export type { BlobStatus, BlobAnimate } from './blob/Blob';
 export { BlobPicker, isBlobShape } from './blob/BlobPicker';
