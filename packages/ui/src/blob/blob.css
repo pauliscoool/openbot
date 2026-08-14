@@ -1,21 +1,95 @@
-/* Idle blob motion — eyes blink / glance; tiny body nudge. Shape paths stay static. */
+/* Blob motion — idle blink/gaze (rail), work spin (thinking), morph + particles (hero). */
 
-.ob-blob-root.ob-blob-animate .ob-blob-body {
+.ob-blob-root {
+  overflow: visible;
+}
+
+.ob-blob-root svg {
+  overflow: visible;
+  display: block;
+}
+
+.ob-blob-root.ob-blob-idle .ob-blob-body {
   animation: ob-blob-nudge 5.5s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.ob-blob-root.ob-blob-animate .ob-blob-gaze {
+.ob-blob-root.ob-blob-idle .ob-blob-gaze {
   animation: ob-blob-gaze 8s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.ob-blob-root.ob-blob-animate .ob-blob-eyes {
+.ob-blob-root.ob-blob-idle .ob-blob-eyes {
   animation: ob-blob-blink 4.8s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-work .ob-blob-body {
+  animation: ob-blob-think 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-work .ob-blob-gaze {
+  animation: ob-blob-work-gaze 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-pulse {
+  animation: ob-blob-color-pulse 380ms ease-out;
+}
+
+.ob-blob-root.ob-blob-morphing .ob-blob-layer-in {
+  animation: ob-blob-morph-in 400ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-morphing .ob-blob-layer-out {
+  animation: ob-blob-morph-out 360ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-fill {
+  transition: fill 0.32s ease;
+}
+
+.ob-blob-particles {
+  position: absolute;
+  inset: -18%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ob-blob-root > svg {
+  position: relative;
+  z-index: 1;
+}
+
+.ob-blob-particle {
+  position: absolute;
+  border-radius: 999px;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ob-blob-color, #8b5cf6) 55%, transparent);
+}
+
+.ob-blob-particle.ambient {
+  animation-name: ob-blob-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  opacity: 0.45;
+}
+
+.ob-blob-particle.burst {
+  animation-name: ob-blob-burst;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation-fill-mode: forwards;
 }
 
 @keyframes ob-blob-nudge {
@@ -60,7 +134,6 @@
   }
 }
 
-/* Occasional blink: eyes scale shut briefly mid-cycle */
 @keyframes ob-blob-blink {
   0%,
   41%,
@@ -72,7 +145,6 @@
   46% {
     transform: scaleY(0.12);
   }
-  /* double-blink sometimes */
   82%,
   90% {
     transform: scaleY(1);
@@ -88,10 +160,257 @@
   }
 }
 
+@keyframes ob-blob-think {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(12deg) scale(1.05);
+  }
+  50% {
+    transform: rotate(180deg) scale(1);
+  }
+  75% {
+    transform: rotate(348deg) scale(1.05);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes ob-blob-work-gaze {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(0, -1px);
+  }
+}
+
+@keyframes ob-blob-morph-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ob-blob-morph-out {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes ob-blob-color-pulse {
+  0% {
+    filter: brightness(1);
+    transform: scale(1);
+  }
+  40% {
+    filter: brightness(1.18);
+    transform: scale(1.04);
+  }
+  100% {
+    filter: brightness(1);
+    transform: scale(1);
+  }
+}
+
+@keyframes ob-blob-float {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translate(-50%, -50%) translate(0, 0);
+  }
+  50% {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) translate(var(--ob-px, 4px), var(--ob-py, -6px));
+  }
+}
+
+@keyframes ob-blob-burst {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--ob-px, 20px), var(--ob-py, -20px)) scale(0.4);
+  }
+}
+
+/* —— Picker chrome (settings / create) —— */
+
+.ob-blob-picker {
+  width: 100%;
+  max-width: 320px;
+  padding: 12px;
+  border-radius: 18px;
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  animation: ob-overlay-in 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ob-blob-picker-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ob-blob-picker-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #1c1c1c;
+}
+
+.ob-blob-picker-tabs button {
+  border: none;
+  background: transparent;
+  color: #a3a3a3;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ob-blob-picker-tabs button.active {
+  background: #2a2a2a;
+  color: #f5f5f5;
+}
+
+.ob-blob-picker-reset {
+  border: none;
+  background: transparent;
+  color: #a3a3a3;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.ob-blob-picker-reset:hover {
+  color: #f5f5f5;
+}
+
+.ob-blob-picker-body {
+  display: grid;
+  gap: 14px;
+}
+
+.ob-blob-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ob-blob-shape-cell {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 14px;
+  background: transparent;
+  outline: 2px solid transparent;
+  border: none;
+  cursor: pointer;
+  transition: background 140ms ease, outline-color 140ms ease, transform 140ms ease;
+}
+
+.ob-blob-shape-cell:hover {
+  background: #1c1c1c;
+}
+
+.ob-blob-shape-cell.selected {
+  background: #1c1c1c;
+  outline-color: #f5f5f5;
+}
+
+.ob-blob-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.ob-blob-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  outline: none;
+  cursor: pointer;
+  justify-self: center;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.ob-blob-swatch:hover {
+  transform: scale(1.08);
+}
+
+.ob-blob-swatch.selected {
+  border-color: #f5f5f5;
+  box-shadow: 0 0 0 2px #0a0a0a;
+}
+
+.ob-blob-picker-stub {
+  padding: 18px 8px 10px;
+  text-align: center;
+  color: #a3a3a3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ob-blob-picker-stub p {
+  margin: 0;
+}
+
+@keyframes ob-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ob-blob-root.ob-blob-animate .ob-blob-body,
-  .ob-blob-root.ob-blob-animate .ob-blob-gaze,
-  .ob-blob-root.ob-blob-animate .ob-blob-eyes {
+  .ob-blob-root.ob-blob-idle .ob-blob-body,
+  .ob-blob-root.ob-blob-idle .ob-blob-gaze,
+  .ob-blob-root.ob-blob-idle .ob-blob-eyes,
+  .ob-blob-root.ob-blob-work .ob-blob-body,
+  .ob-blob-root.ob-blob-work .ob-blob-gaze,
+  .ob-blob-root.ob-blob-pulse,
+  .ob-blob-root.ob-blob-morphing .ob-blob-layer-in,
+  .ob-blob-root.ob-blob-morphing .ob-blob-layer-out,
+  .ob-blob-particle.ambient,
+  .ob-blob-particle.burst,
+  .ob-blob-picker,
+  .ob-blob-shape-cell,
+  .ob-blob-swatch {
     animation: none !important;
+    transition: none !important;
+  }
+
+  .ob-blob-fill {
+    transition: none !important;
+  }
+
+  .ob-blob-particle {
+    display: none;
   }
 }

@@ -6,7 +6,7 @@ export const BLOB_SHAPES = [
   'triangle',
   'pebble',
   'cloud',
-  'heart',
+  'droplet',
 ] as const;
 
 export type BlobShape = (typeof BLOB_SHAPES)[number];
@@ -64,14 +64,22 @@ export function contrastInk(hex: string): string {
   return l > 0.55 ? '#1a1a1a' : '#f5f5f5';
 }
 
+/** Map retired shape ids onto the current set (e.g. heart → droplet). */
+function normalizeShape(shape: string): BlobShape | null {
+  if (shape === 'heart') return 'droplet';
+  if ((BLOB_SHAPES as readonly string[]).includes(shape)) return shape as BlobShape;
+  return null;
+}
+
 export function parseBlobAvatar(raw: string | null | undefined): BlobAvatar {
   if (!raw) return { ...DEFAULT_BOT_AVATAR };
   try {
     const parsed = JSON.parse(raw) as Partial<BlobAvatar>;
-    if (parsed.kind === 'blob' && parsed.shape && (BLOB_SHAPES as readonly string[]).includes(parsed.shape)) {
+    const shape = parsed.shape ? normalizeShape(parsed.shape) : null;
+    if (parsed.kind === 'blob' && shape) {
       return {
         kind: 'blob',
-        shape: parsed.shape,
+        shape,
         eyes: parsed.eyes === 'dots' ? 'dots' : 'dashes',
       };
     }

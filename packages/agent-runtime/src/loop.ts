@@ -412,8 +412,9 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
           type: 'task.completed',
           organizationId: task.organizationId,
           taskId,
+          agentId: agent.id,
           actor: 'runtime',
-          summary: 'Task completed',
+          summary: response.text.slice(0, 2000) || 'Done.',
           payload: report,
           severity: 'SUCCESS',
         });

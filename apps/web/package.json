@@ -1,16 +1,26 @@
 {
-  "name": "@openbot/desktop",
+  "name": "@openbot/web",
   "version": "0.1.0",
   "private": true,
-  "description": "OpenBot Windows desktop app and NSIS installer",
-  "author": "OpenBot",
-  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@openbot/agent-runtime": "workspace:*",
-    "@openbot/api": "workspace:*",
-    "@openbot/config": "workspace:*",
-    "@openbot/database": "workspace:*",
-    "@openbot/event-bus": "workspace:*",
-    "postgres": "^3.4.7"
+    "@openbot/shared": "workspace:*",
+    "@openbot/ui": "workspace:*",
+    "next": "^15.3.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.7",
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3"
   }
 }
