@@ -10,6 +10,9 @@ import './blob.css';
 
 export type BlobStatus = 'working' | 'waiting' | 'online' | 'error' | 'offline';
 
+/** Idle blink/gaze (rail only), work spin while thinking, or static. */
+export type BlobAnimate = false | 'idle' | 'work';
+
 const STATUS_FILL: Record<BlobStatus, string> = {
   /** Active work — green badge on the rail */
   working: '#22c55e',
@@ -19,6 +22,12 @@ const STATUS_FILL: Record<BlobStatus, string> = {
   offline: '#525252',
 };
 
+function resolveAnimate(value: BlobAnimate | boolean | undefined): BlobAnimate {
+  if (value === true || value === 'idle') return 'idle';
+  if (value === 'work') return 'work';
+  return false;
+}
+
 export function Blob(props: {
   shape?: BlobShape;
   color?: string;
@@ -27,8 +36,11 @@ export function Blob(props: {
   statusDot?: BlobStatus | null;
   title?: string;
   className?: string;
-  /** Idle blink + gaze. Default true. Set false for static previews. */
-  animate?: boolean;
+  /**
+   * Motion mode. Default false (static) — idle blink only belongs on the bot rail;
+   * work spins while a task is running. Boolean true maps to idle for compatibility.
+   */
+  animate?: BlobAnimate | boolean;
 }) {
   const shape = props.shape ?? 'cloud';
   const color = props.color ?? '#8B5CF6';
@@ -36,11 +48,12 @@ export function Blob(props: {
   const px = typeof props.size === 'number' ? props.size : BLOB_SIZES[props.size ?? 'md'];
   const ink = contrastInk(color);
   const d = BLOB_PATHS[shape];
-  const animate = props.animate !== false;
+  const motion = resolveAnimate(props.animate);
 
   const rootClass = [
     'ob-blob-root',
-    animate ? 'ob-blob-animate' : '',
+    motion === 'idle' ? 'ob-blob-idle' : '',
+    motion === 'work' ? 'ob-blob-work' : '',
     props.className ?? '',
   ]
     .filter(Boolean)
@@ -53,12 +66,15 @@ export function Blob(props: {
       style={{
         position: 'relative',
         display: 'inline-grid',
+        placeItems: 'center',
         width: px,
         height: px,
         flexShrink: 0,
+        overflow: 'visible',
       }}
     >
-      <svg viewBox="0 0 100 100" width={px} height={px} aria-hidden>
+      {/* Padded viewBox so organic paths (cloud, heart, pebble) are not clipped */}
+      <svg viewBox="-8 -8 116 116" width={px} height={px} aria-hidden overflow="visible">
         <g className="ob-blob-body">
           <path d={d} fill={color} />
           <g className="ob-blob-gaze">

@@ -63,6 +63,7 @@ export function ProfileMenu(props: {
             color={DEFAULT_PROFILE_ACCENT}
             size={28}
             title={name}
+            animate={false}
           />
         )}
         {props.collapsed ? null : (

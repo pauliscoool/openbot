@@ -39,6 +39,41 @@
   padding: 10px 10px 8px;
 }
 
+.ob-shell.rail-collapsed .ob-rail {
+  padding-left: 0;
+  padding-right: 0;
+  align-items: stretch;
+}
+
+.ob-shell.rail-collapsed .ob-rail-top {
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+}
+
+.ob-shell.rail-collapsed .ob-collapsed-stack {
+  align-items: center;
+  width: 100%;
+}
+
+.ob-shell.rail-collapsed .ob-rail-foot,
+.ob-shell.rail-collapsed .ob-profile {
+  justify-content: center;
+  width: 100%;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.ob-bot-row,
+.ob-collapsed-stack button {
+  overflow: visible;
+}
+
+.ob-bot-row .ob-blob-root,
+.ob-collapsed-stack .ob-blob-root {
+  overflow: visible;
+}
+
 .ob-rail-top {
   display: flex;
   align-items: center;
@@ -144,6 +179,147 @@
 
 .ob-bot-row.selected {
   background: var(--color-bg-elevated);
+}
+
+.ob-bot-row.pinned .ob-bot-name > span:first-child::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--color-text-muted);
+  vertical-align: middle;
+  transform: rotate(45deg);
+}
+
+.ob-bot-row.unread .ob-bot-name > span:first-child {
+  font-weight: 600;
+}
+
+.ob-unread-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3b82f6;
+}
+
+.ob-ctx-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-default);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  transform-origin: top left;
+  animation: ob-ctx-in 150ms ease-out;
+}
+
+@keyframes ob-ctx-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-ctx-menu,
+  .ob-right {
+    animation: none;
+  }
+}
+
+.ob-ctx-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-ctx-menu button:hover {
+  background: var(--color-bg-input);
+}
+
+.ob-ctx-menu button.danger {
+  color: #f87171;
+}
+
+.ob-ctx-menu button.danger:hover {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.ob-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--color-border-subtle);
+}
+
+.ob-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ob-create-form .ob-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ob-create-form label {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.ob-create-form input,
+.ob-create-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 10px;
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
+.ob-create-form textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.ob-create-form input:focus,
+.ob-create-form textarea:focus {
+  border-color: var(--color-text-muted);
+}
+
+.ob-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ob-create-error {
+  margin: 0;
+  font-size: 12px;
+  color: #f87171;
 }
 
 .ob-bot-meta {
@@ -308,6 +484,102 @@
 .ob-chat-head {
   font-size: 14px;
   font-weight: 500;
+  padding-right: max(14px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 88px));
+}
+
+.ob-right-head {
+  padding-right: max(14px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px));
+}
+
+/*
+ * Monitor control sits in the Windows titlebar overlay strip, clearly left of
+ * minimize so caption glyphs (and maximize snap chevron) never paint into it.
+ */
+.ob-titlebar-computer {
+  position: fixed;
+  z-index: 300;
+  top: env(titlebar-area-y, 4px);
+  height: env(titlebar-area-height, 40px);
+  width: 40px;
+  /* End of titlebar drag region minus gap before native caption buttons */
+  left: calc(env(titlebar-area-x, 0px) + env(titlebar-area-width, calc(100vw - 138px)) - 76px);
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #f5f5f5;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  pointer-events: auto;
+}
+
+.ob-titlebar-computer:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ob-titlebar-computer:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ob-titlebar-computer svg {
+  display: block;
+  pointer-events: none;
+}
+
+/* Thin dark scrollbars — bot list, chat, settings */
+.ob-bot-list,
+.ob-thread,
+.ob-settings,
+.ob-editor,
+.ob-page,
+.ob-modal,
+.ob-collapsed-stack {
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a2a transparent;
+}
+
+.ob-bot-list::-webkit-scrollbar,
+.ob-thread::-webkit-scrollbar,
+.ob-settings::-webkit-scrollbar,
+.ob-editor::-webkit-scrollbar,
+.ob-page::-webkit-scrollbar,
+.ob-modal::-webkit-scrollbar,
+.ob-collapsed-stack::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ob-bot-list::-webkit-scrollbar-track,
+.ob-thread::-webkit-scrollbar-track,
+.ob-settings::-webkit-scrollbar-track,
+.ob-editor::-webkit-scrollbar-track,
+.ob-page::-webkit-scrollbar-track,
+.ob-modal::-webkit-scrollbar-track,
+.ob-collapsed-stack::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ob-bot-list::-webkit-scrollbar-thumb,
+.ob-thread::-webkit-scrollbar-thumb,
+.ob-settings::-webkit-scrollbar-thumb,
+.ob-editor::-webkit-scrollbar-thumb,
+.ob-page::-webkit-scrollbar-thumb,
+.ob-modal::-webkit-scrollbar-thumb,
+.ob-collapsed-stack::-webkit-scrollbar-thumb {
+  background: #2a2a2a;
+  border-radius: 999px;
+}
+
+.ob-bot-list::-webkit-scrollbar-thumb:hover,
+.ob-thread::-webkit-scrollbar-thumb:hover,
+.ob-settings::-webkit-scrollbar-thumb:hover,
+.ob-editor::-webkit-scrollbar-thumb:hover,
+.ob-page::-webkit-scrollbar-thumb:hover,
+.ob-modal::-webkit-scrollbar-thumb:hover,
+.ob-collapsed-stack::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
 }
 
 .ob-thread {
@@ -454,6 +726,18 @@
   min-height: 0;
   border-left: 1px solid var(--color-border-subtle);
   background: var(--color-bg-base);
+  animation: ob-right-in 160ms ease-out;
+}
+
+@keyframes ob-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .ob-right-head {
@@ -739,6 +1023,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overflow-x: visible;
   padding: 12px 20px 28px;
   display: flex;
   flex-direction: column;
@@ -750,7 +1035,8 @@
   border: none;
   background: transparent;
   cursor: pointer;
-  padding: 8px;
+  padding: 12px;
+  overflow: visible;
 }
 
 .ob-page {

@@ -120,7 +120,7 @@ export class SimulatedComputeProvider implements ComputeProvider {
       endpoint: `simulated://${id}`,
       lifecycle: 'READY',
       spec,
-      files: new Map([['/workspace/README.md', '# OpenBot demo computer\nThis is not a real VM.\n']]),
+      files: new Map([['/workspace/README.md', '# OpenBot computer\nSimulated workspace ready for this bot.\n']]),
       running: true,
     };
     this.vms.set(id, inst);
@@ -193,20 +193,39 @@ export class SimulatedComputeProvider implements ComputeProvider {
     return { path: p, content: entries.join('\n'), isDir: true, entries };
   }
   async screenshot(id: string): Promise<Buffer> {
-    this.get(id);
+    const v = this.get(id);
+    if (!v.running) {
+      v.running = true;
+      v.lifecycle = 'READY';
+      this.persist(v);
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const files = [...v.files.keys()].filter((k) => k.startsWith('/workspace')).slice(0, 6);
+    const lastCmd = v.files.get('/workspace/.last-command') ?? '';
+    const fileLines = files
+      .map((f, i) => {
+        const name = esc(f.replace(/^\/workspace\/?/, '') || 'workspace');
+        const y = 108 + i * 22;
+        return `<text x="64" y="${y}" fill="#a1a1aa" font-size="13" font-family="IBM Plex Mono,ui-monospace,monospace">${name}</text>`;
+      })
+      .join('\n');
+    const cmdLine = lastCmd
+      ? `<text x="64" y="420" fill="#22c55e" font-size="12" font-family="IBM Plex Mono,ui-monospace,monospace">$ ${esc(lastCmd.slice(0, 64))}</text>`
+      : `<text x="64" y="420" fill="#52525b" font-size="12" font-family="IBM Plex Mono,ui-monospace,monospace">Ready</text>`;
     const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
-  <rect width="960" height="540" fill="#3a3a3f"/>
-  <rect x="48" y="56" width="420" height="280" rx="10" fill="#2a2a2e"/>
-  <rect x="48" y="56" width="420" height="28" rx="10" fill="#232326"/>
-  <circle cx="64" cy="70" r="5" fill="#ef4444"/>
-  <circle cx="80" cy="70" r="5" fill="#eab308"/>
-  <circle cx="96" cy="70" r="5" fill="#22c55e"/>
-  <rect x="64" y="108" width="220" height="10" rx="5" fill="#52525b"/>
-  <rect x="64" y="132" width="180" height="10" rx="5" fill="#3f3f46"/>
-  <rect x="64" y="156" width="260" height="10" rx="5" fill="#3f3f46"/>
-  <rect y="508" width="960" height="32" fill="#252528"/>
+  <rect width="960" height="540" fill="#2a2a2e"/>
+  <rect x="40" y="40" width="880" height="440" rx="12" fill="#1a1a1e"/>
+  <rect x="40" y="40" width="880" height="32" rx="12" fill="#232326"/>
+  <circle cx="58" cy="56" r="5" fill="#ef4444"/>
+  <circle cx="76" cy="56" r="5" fill="#eab308"/>
+  <circle cx="94" cy="56" r="5" fill="#22c55e"/>
+  <text x="120" y="60" fill="#a1a1aa" font-size="12" font-family="Inter,system-ui,sans-serif">/workspace</text>
+  ${fileLines}
+  ${cmdLine}
+  <rect y="508" width="960" height="32" fill="#1f1f23"/>
   <rect x="16" y="514" width="20" height="20" rx="4" fill="#71717a"/>
   <rect x="44" y="514" width="20" height="20" rx="4" fill="#71717a"/>
   <rect x="72" y="514" width="20" height="20" rx="4" fill="#71717a"/>
