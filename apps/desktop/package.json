@@ -1,9 +1,9 @@
 {
   "name": "@openbot/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "OpenBot desktop app (Windows NSIS, macOS DMG/ZIP, Linux AppImage/deb)",
-  "author": "OpenBot",
+  "author": "Paul Dimov",
   "main": "dist/main.cjs",
   "scripts": {
     "dev": "node scripts/build.mjs --dev && electron .",
@@ -17,6 +17,7 @@
     "@openbot/config": "workspace:*",
     "@openbot/database": "workspace:*",
     "@openbot/event-bus": "workspace:*",
+    "electron-updater": "^6.8.9",
     "postgres": "^3.4.7"
   },
   "devDependencies": {

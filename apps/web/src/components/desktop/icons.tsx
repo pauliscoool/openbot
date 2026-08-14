@@ -148,3 +148,17 @@ export function IconChevronRight({ size = 14 }: { size?: number }) {
     </svg>
   );
 }
+
+/** Cloud with upward arrow — update available / restart to update. */
+export function IconCloudUpload({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+      <path
+        d="M7.5 18a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.3 1.6A3.8 3.8 0 0 1 18.2 18"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M12 16V9M9.5 11.5 12 9l2.5 2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

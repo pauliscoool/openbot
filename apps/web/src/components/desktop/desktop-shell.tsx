@@ -10,9 +10,11 @@ import {
   serializeBlobAvatar,
 } from '@openbot/ui';
 import { api } from '@/lib/api';
+import { updateActionVisible, useDesktopUpdateStatus } from '@/lib/desktop-update';
 import { CommandPalette } from '../command-palette';
 import { BotRail } from './bot-rail';
 import { ChatColumn } from './chat-column';
+import { IconCloudUpload } from './icons';
 import { RightPanel } from './right-panel';
 import { SettingsPanel } from './settings-panel';
 import type { AgentRow, EventRow, Me, RightMode, RoutineRow, SelectableModel, TaskRow } from './types';
@@ -58,15 +60,26 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [modal, setModal] = useState<'plugins' | 'about' | 'help' | 'trigger' | 'settings' | 'providers-gate' | null>(null);
+  const [modal, setModal] = useState<
+    'plugins' | 'about' | 'help' | 'trigger' | 'settings' | 'providers-gate' | 'update' | null
+  >(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [pendingImage, setPendingImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [settingsSection, setSettingsSection] = useState<'profile' | 'providers' | 'about'>('profile');
   const [pendingCreateAfterGate, setPendingCreateAfterGate] = useState(false);
+  const { status: updateStatus, downloadUpdate, installUpdate } = useDesktopUpdateStatus();
 
   const agent = agents.find((a) => a.id === selectedId) ?? null;
   const showRight = chatRoute && Boolean(agent) && !rightCollapsed;
+
+  async function openUpdateFlow() {
+    setProfileOpen(false);
+    if (updateStatus.state === 'available') {
+      await downloadUpdate();
+    }
+    setModal('update');
+  }
 
   useEffect(() => {
     setRailCollapsed(readFlag('openbot.railCollapsed'));
@@ -328,6 +341,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           setModal('help');
         }}
         onLogout={() => void logout()}
+        updateStatus={updateStatus}
+        onDownloadUpdate={() => void openUpdateFlow()}
       />
       {chatRoute ? (
         <ChatColumn
@@ -447,6 +462,44 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
         <Modal title="Help" onClose={() => setModal(null)}>
           Create a bot with +, message it in the center, and use Routines on the right for recurring tasks. Approvals and Computers are in the shortcut tiles.
         </Modal>
+      ) : null}
+      {modal === 'update' ? (
+        <div className="ob-modal-back" onClick={() => setModal(null)}>
+          <div className="ob-modal ob-update-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Update ready</h2>
+            <p>
+              Restart to finish installing OpenBot {updateStatus.version || 'update'}. Your agents and work will be right
+              where you left them.
+            </p>
+            {updateStatus.state === 'downloading' ? (
+              <p className="ob-update-progress">
+                Downloading{updateStatus.percent != null ? `… ${updateStatus.percent}%` : '…'}
+              </p>
+            ) : null}
+            {updateStatus.state === 'error' && updateStatus.message ? (
+              <p className="ob-update-progress">{updateStatus.message}</p>
+            ) : null}
+            <div className="ob-update-actions">
+              <button type="button" className="ob-btn ghost" onClick={() => setModal(null)}>
+                Not now
+              </button>
+              <button
+                type="button"
+                className="ob-btn primary ob-update-restart"
+                disabled={updateStatus.state === 'downloading' || !updateActionVisible(updateStatus)}
+                onClick={() => {
+                  if (updateStatus.state === 'available') {
+                    void downloadUpdate();
+                    return;
+                  }
+                  void installUpdate();
+                }}
+              >
+                <IconCloudUpload size={15} /> Restart to update
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
       {modal === 'trigger' ? (
         <div className="ob-modal-back" onClick={() => setModal(null)}>
