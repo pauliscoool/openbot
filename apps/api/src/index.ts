@@ -8,7 +8,7 @@ import websocket from '@fastify/websocket';
 import { createAuth, handleAuthHttp } from './auth.js';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
-import { eq, and, desc, sql, inArray } from 'drizzle-orm';
+import { eq, and, desc, sql, inArray, isNotNull } from 'drizzle-orm';
 import { getConfig } from '@openbot/config';
 import {
   getDb,
@@ -27,7 +27,7 @@ import {
   users,
 } from '@openbot/database';
 import { publishEvent, subscribe, toSse, isWorkerHeartbeatFresh } from '@openbot/event-bus';
-import { createComputeProvider } from '@openbot/vm-runtime';
+import { createComputeProvider, computeProviderLabel } from '@openbot/vm-runtime';
 import { createStorage } from '@openbot/storage';
 import { transition } from '@openbot/agent-runtime';
 import { createId, ErrorCode, OpenBotError, TaskPlanSchema } from '@openbot/shared';
@@ -124,7 +124,7 @@ export async function startApi(options: StartApiOptions = {}) {
         organizationId,
         agentId,
         name: `${agentName}'s computer`,
-        provider: cfg.OPENBOT_DEMO_MODE ? 'simulated' : cfg.OPENBOT_VM_PROVIDER,
+        provider: computeProviderLabel(cfg),
         persistence: persistence === 'ephemeral' ? 'ephemeral' : 'persistent',
         lifecycle: inst.lifecycle,
         containerId: inst.containerId,
@@ -998,39 +998,41 @@ export async function startApi(options: StartApiOptions = {}) {
   app.get('/api/v1/vms', async (req, reply) => {
     try {
       const s = await requireSession(auth, req);
-      const rows = await db.select().from(virtualComputers).where(eq(virtualComputers.organizationId, s.organizationId));
+      // Computers are 1:1 with bots — never list orphan / standalone computers.
+      const rows = await db
+        .select()
+        .from(virtualComputers)
+        .where(and(eq(virtualComputers.organizationId, s.organizationId), isNotNull(virtualComputers.agentId)));
       return { computers: rows };
     } catch (err) {
       return sendError(reply, err);
     }
   });
 
+  /** Standalone computer create is disabled — computers are provisioned with bots only. */
   app.post('/api/v1/vms', async (req, reply) => {
     try {
       const s = await requireSession(auth, req);
       const body = req.body as { name?: string; agentId?: string };
-      const id = createId('vm');
-      const inst = await compute.create(id, {
-        name: body.name ?? 'Computer',
-        persistence: 'persistent',
-        memoryBytes: cfg.OPENBOT_MAX_VM_MEMORY,
-        cpu: cfg.OPENBOT_MAX_VM_CPU,
-        networkPolicy: 'ALLOWLIST_ONLY',
-        allowedDomains: [],
-        demo: cfg.OPENBOT_DEMO_MODE,
-      });
-      await db.insert(virtualComputers).values({
-        id,
-        organizationId: s.organizationId,
-        agentId: body.agentId,
-        name: body.name ?? 'Computer',
-        provider: cfg.OPENBOT_DEMO_MODE ? 'simulated' : cfg.OPENBOT_VM_PROVIDER,
-        lifecycle: inst.lifecycle,
-        containerId: inst.containerId,
-        volumeName: inst.volumeName,
-        demo: cfg.OPENBOT_DEMO_MODE,
-      });
-      return { id, demo: cfg.OPENBOT_DEMO_MODE };
+      if (!body.agentId) {
+        throw new OpenBotError(
+          ErrorCode.INVALID_TASK,
+          'Computers are created with bots. Create a bot or open a bot’s computer instead.',
+        );
+      }
+      const [agent] = await db
+        .select()
+        .from(agents)
+        .where(and(eq(agents.id, body.agentId), eq(agents.organizationId, s.organizationId)));
+      if (!agent) throw new OpenBotError(ErrorCode.INVALID_TASK, 'Bot not found');
+      if (agent.vmId) {
+        const [existing] = await db.select().from(virtualComputers).where(eq(virtualComputers.id, agent.vmId));
+        return { id: agent.vmId, demo: existing?.demo ?? cfg.OPENBOT_DEMO_MODE, existing: true };
+      }
+      const vmId = await provisionComputer(agent.id, s.organizationId, agent.name, agent.computerPersistence);
+      if (!vmId) throw new OpenBotError(ErrorCode.VM_NOT_READY, 'Could not provision computer');
+      await db.update(agents).set({ vmId, updatedAt: new Date() }).where(eq(agents.id, agent.id));
+      return { id: vmId, demo: cfg.OPENBOT_DEMO_MODE };
     } catch (err) {
       return sendError(reply, err);
     }
@@ -1171,8 +1173,12 @@ export async function startApi(options: StartApiOptions = {}) {
     try {
       await requireSession(auth, req);
       const id = (req.params as { id: string }).id;
-      const body = req.body as { command: string };
-      return compute.exec(id, { command: body.command });
+      const body = req.body as { command: string; cwd?: string; timeoutMs?: number };
+      return compute.exec(id, {
+        command: body.command,
+        cwd: body.cwd,
+        timeoutMs: body.timeoutMs,
+      });
     } catch (err) {
       return sendError(reply, err);
     }
@@ -1193,15 +1199,76 @@ export async function startApi(options: StartApiOptions = {}) {
       try {
         await requireSession(auth, req);
         const id = (req.params as { id: string }).id;
-        socket.send(JSON.stringify({ type: 'ready', demo: cfg.OPENBOT_DEMO_MODE }));
+        let cwd = '/workspace';
+        const isWin = process.platform === 'win32';
+        socket.send(
+          JSON.stringify({
+            type: 'ready',
+            provider: computeProviderLabel(cfg),
+            shell: isWin ? 'powershell' : 'bash',
+            cwd,
+            message: isWin
+              ? 'Local PowerShell — commands run in this bot’s workspace folder on your PC.'
+              : 'Local bash — commands run in this bot’s workspace folder.',
+          }),
+        );
         socket.on('message', (raw: Buffer) => {
           void (async () => {
             try {
-              const parsed = JSON.parse(raw.toString()) as { command?: string };
-              const result = await compute.exec(id, { command: parsed.command ?? 'echo' });
-              socket.send(JSON.stringify(result));
+              const parsed = JSON.parse(raw.toString()) as { command?: string; cwd?: string };
+              if (parsed.cwd) cwd = parsed.cwd;
+              const cmd = (parsed.command ?? '').trim();
+              if (!cmd) {
+                socket.send(JSON.stringify({ exitCode: 0, stdout: '', stderr: '', cwd }));
+                return;
+              }
+              // Lightweight cd tracking for interactive feel (still one-shot exec per line).
+              if (/^cd(\s|$)/i.test(cmd) || (isWin && /^Set-Location\b/i.test(cmd))) {
+                const arg = cmd.replace(/^(cd|Set-Location)\s*/i, '').replace(/^["']|["']$/g, '').trim();
+                if (!arg || arg === '~') {
+                  cwd = '/workspace';
+                } else if (arg.startsWith('/workspace')) {
+                  cwd = arg;
+                } else if (arg.startsWith('/') || /^[a-zA-Z]:/.test(arg)) {
+                  socket.send(
+                    JSON.stringify({
+                      exitCode: 1,
+                      stdout: '',
+                      stderr: 'Stay under /workspace\n',
+                      cwd,
+                    }),
+                  );
+                  return;
+                } else {
+                  cwd = `${cwd.replace(/\/$/, '')}/${arg}`.replace(/\/+/g, '/');
+                }
+                const listed = await compute.listFiles(id, cwd).catch(() => null);
+                if (!listed?.isDir) {
+                  cwd = '/workspace';
+                  socket.send(
+                    JSON.stringify({
+                      exitCode: 1,
+                      stdout: '',
+                      stderr: `Directory not found\n`,
+                      cwd,
+                    }),
+                  );
+                  return;
+                }
+                socket.send(JSON.stringify({ exitCode: 0, stdout: '', stderr: '', cwd }));
+                return;
+              }
+              const result = await compute.exec(id, { command: cmd, cwd });
+              socket.send(JSON.stringify({ ...result, cwd }));
             } catch (err) {
-              socket.send(JSON.stringify({ exitCode: 1, stdout: '', stderr: err instanceof Error ? err.message : String(err) }));
+              socket.send(
+                JSON.stringify({
+                  exitCode: 1,
+                  stdout: '',
+                  stderr: err instanceof Error ? err.message : String(err),
+                  cwd,
+                }),
+              );
             }
           })();
         });

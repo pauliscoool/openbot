@@ -11,7 +11,7 @@ describe('path isolation', () => {
 });
 
 describe('simulated computer', () => {
-  it('is labeled demo and cannot escape workspace', async () => {
+  it('is labeled local and cannot escape workspace', async () => {
     const p = new SimulatedComputeProvider();
     const inst = await p.create('vm1', {
       name: 't',
@@ -21,7 +21,7 @@ describe('simulated computer', () => {
       networkPolicy: 'NO_NETWORK',
       allowedDomains: [],
     });
-    expect(inst.endpoint.startsWith('simulated://')).toBe(true);
+    expect(inst.endpoint.startsWith('local://')).toBe(true);
     await p.writeFile('vm1', '/workspace/a.txt', 'ok');
     const f = await p.readFile('vm1', '/workspace/a.txt');
     expect(f.content).toBe('ok');

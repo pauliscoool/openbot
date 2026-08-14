@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Blob, BlobPicker, parseBlobAvatar, serializeBlobAvatar, type BlobAvatar } from '@openbot/ui';
 import { IconChevronLeft, IconChevrons, IconGear } from './icons';
 import type { AgentRow, RightMode, RoutineRow, TaskRow } from './types';
@@ -161,7 +162,7 @@ function ComputerPane(props: {
         {vmId && lifecycle && VM_SCREEN_READY.has(lifecycle) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            alt={`${props.agent.name}'s screen`}
+            alt={`${props.agent.name}'s workspace`}
             className={ready ? 'is-ready' : 'is-pending'}
             src={`/api/v1/vms/${vmId}/screenshot?t=${tick}`}
             onLoad={() => setShotOk(true)}
@@ -174,7 +175,16 @@ function ComputerPane(props: {
           </div>
         ) : null}
       </div>
-      <div className="ob-vm-caption">{props.agent.name}&apos;s screen</div>
+      <div className="ob-vm-caption">{props.agent.name}&apos;s computer</div>
+      {vmId ? (
+        <Link
+          href={`/computers/${vmId}`}
+          className="ob-btn primary"
+          style={{ display: 'block', textAlign: 'center', marginBottom: 12, textDecoration: 'none' }}
+        >
+          Open computer
+        </Link>
+      ) : null}
       <div className="ob-routines">
         {props.routines.length ? (
           <div className="ob-routine-list">

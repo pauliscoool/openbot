@@ -38,7 +38,7 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional().default(''),
   OPENAI_COMPATIBLE_BASE_URL: z.string().optional().default(''),
   OPENAI_COMPATIBLE_API_KEY: z.string().optional().default(''),
-  OPENBOT_VM_PROVIDER: z.enum(['docker', 'firecracker', 'simulated']).default('docker'),
+  OPENBOT_VM_PROVIDER: z.enum(['docker', 'firecracker', 'simulated', 'local']).default('docker'),
   OPENBOT_VM_IMAGE: z.string().default('openbot-guest:local'),
   OPENBOT_DEMO_MODE: boolish.default(false),
   OPENBOT_MAX_CONCURRENT_TASKS: z.coerce.number().int().positive().default(4),

@@ -531,12 +531,28 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           className="ob-titlebar-computer ob-no-drag"
-          title={`${agent.name}'s computer`}
-          aria-label="Open computer panel"
+          title={`Open ${agent.name}'s computer`}
+          aria-label="Open computer"
           onClick={() => {
-            setMode('computer');
-            setRightCollapsed(false);
-            writeFlag('openbot.inspectorCollapsed', false);
+            void (async () => {
+              let vmId = agent.vmId;
+              if (!vmId) {
+                const created = await api<{ id?: string }>(`/api/v1/agents/${agent.id}/computer`, {
+                  method: 'POST',
+                }).catch(() => ({ id: undefined }));
+                vmId = created.id ?? null;
+                if (vmId) {
+                  setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, vmId } : a)));
+                }
+              }
+              if (vmId) {
+                router.push(`/computers/${vmId}`);
+                return;
+              }
+              setMode('computer');
+              setRightCollapsed(false);
+              writeFlag('openbot.inspectorCollapsed', false);
+            })();
           }}
         >
           <IconComputer size={16} />

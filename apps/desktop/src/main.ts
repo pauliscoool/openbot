@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -291,6 +291,8 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Embedded computer browser (<webview>) on the Computers workspace page
+      webviewTag: true,
       // Keep timers / fetch / VM polling alive when minimized or unfocused
       backgroundThrottling: false,
     },
@@ -381,6 +383,12 @@ app.setPath('userData', join(app.getPath('appData'), 'OpenBot'));
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.openbot.app');
 }
+
+ipcMain.on('openbot:open-external', (_event, url: unknown) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    void shell.openExternal(url);
+  }
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
