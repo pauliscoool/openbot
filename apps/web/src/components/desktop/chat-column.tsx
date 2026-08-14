@@ -1,9 +1,12 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { Blob, parseBlobAvatar, type BlobAvatar } from '@openbot/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Blob, parseBlobAvatar } from '@openbot/ui';
+import { loadChatImage, stripImageAttachNote, type ChatImage } from './chat-images';
 import { ComposerPlusMenu } from './composer-plus-menu';
-import { IconMic } from './icons';
+import { IconClose, IconMic } from './icons';
+import { ImageLightbox, type LightboxTarget } from './image-lightbox';
+import { sanitizeErrorMessage } from './sanitize-error';
 import type { AgentRow, EventRow, Me, SelectableModel, TaskRow } from './types';
 
 /** Task statuses where the bot is still “responding” (not waiting on the user / terminal). */
@@ -47,20 +50,28 @@ function payloadSummary(e: EventRow): string | null {
   return typeof s === 'string' && s.trim() ? s.trim() : null;
 }
 
+type BotReply = { id: string; text: string; error?: boolean };
+
 /** Map runtime events → user-facing chat bubbles (no tool/status spam). */
-function botRepliesForTask(events: EventRow[], taskId: string): { id: string; text: string }[] {
-  const related = events.filter((e) => e.taskId === taskId);
-  const out: { id: string; text: string }[] = [];
+function botRepliesForTask(events: EventRow[], task: TaskRow): BotReply[] {
+  const related = events.filter((e) => e.taskId === task.id);
+  const out: BotReply[] = [];
   const seen = new Set<string>();
 
-  const push = (id: string, text: string) => {
+  const push = (id: string, text: string, error = false) => {
     const t = text.trim();
     if (!t || seen.has(id)) return;
-    // Skip near-duplicate consecutive text
     if (out.length && out[out.length - 1]?.text === t) return;
     seen.add(id);
-    out.push({ id, text: t });
+    out.push({ id, text: t, error });
   };
+
+  if (task.status === 'FAILED') {
+    const failed = related.find((e) => e.type === 'task.failed');
+    const raw = failed?.summary || task.errorMessage || 'Something went wrong.';
+    push(failed?.id ?? `fail-${task.id}`, sanitizeErrorMessage(raw), true);
+    return out;
+  }
 
   const completed = related.find((e) => e.type === 'task.completed');
   if (completed) {
@@ -79,11 +90,10 @@ function botRepliesForTask(events: EventRow[], taskId: string): { id: string; te
 
   const failed = related.find((e) => e.type === 'task.failed');
   if (failed) {
-    push(failed.id, failed.summary || 'Something went wrong.');
+    push(failed.id, sanitizeErrorMessage(failed.summary || task.errorMessage || 'Something went wrong.'), true);
     return out;
   }
 
-  // In-flight: only the latest agent narration (not every tool/status tick).
   const narrations = related.filter(
     (e) =>
       e.type === 'task.status' &&
@@ -101,41 +111,46 @@ function botRepliesForTask(events: EventRow[], taskId: string): { id: string; te
   return out;
 }
 
-function hasBotReply(events: EventRow[], taskId: string): boolean {
-  return botRepliesForTask(events, taskId).length > 0;
+function hasBotReply(events: EventRow[], task: TaskRow): boolean {
+  return botRepliesForTask(events, task).length > 0;
 }
 
-function showTyping(tasks: TaskRow[], events: EventRow[], sending: boolean): boolean {
+function showThinking(tasks: TaskRow[], events: EventRow[], sending: boolean): boolean {
   if (sending) return true;
-  return tasks.some((t) => RESPONDING_STATUSES.has(t.status) && !hasBotReply(events, t.id));
+  return tasks.some((t) => RESPONDING_STATUSES.has(t.status) && !hasBotReply(events, t));
 }
 
-function BotRow(props: {
-  avatar: BlobAvatar;
-  accent: string;
-  children?: ReactNode;
-  typing?: boolean;
+function BotBubble(props: { children?: ReactNode; error?: boolean }) {
+  return <div className={`ob-bubble bot${props.error ? ' error' : ''}`}>{props.children}</div>;
+}
+
+function UserBubble(props: {
+  text: string;
+  image?: ChatImage | null;
+  onOpenImage: (src: string, name: string, el: HTMLElement) => void;
 }) {
   return (
-    <div className={`ob-msg bot${props.typing ? ' typing' : ''}`}>
-                  <Blob shape={props.avatar.shape} color={props.accent} eyes={props.avatar.eyes} size="xs" animate={false} />
-      {props.typing ? (
-        <div className="ob-bubble bot ob-typing" aria-label="Responding" role="status">
-          <span />
-          <span />
-          <span />
-        </div>
-      ) : (
-        <div className="ob-bubble bot">{props.children}</div>
-      )}
-    </div>
-  );
-}
-
-function UserRow(props: { children: ReactNode }) {
-  return (
     <div className="ob-msg user">
-      <div className="ob-bubble user">{props.children}</div>
+      <div className="ob-bubble user">
+        {props.text ? <div className="ob-msg-text">{props.text}</div> : null}
+        {props.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className="ob-msg-image"
+            src={props.image.dataUrl}
+            alt={props.image.name}
+            role="button"
+            tabIndex={0}
+            onClick={(e) => props.onOpenImage(props.image!.dataUrl, props.image!.name, e.currentTarget)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                props.onOpenImage(props.image!.dataUrl, props.image!.name, e.currentTarget);
+              }
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -148,21 +163,67 @@ export function ChatColumn(props: {
   draft: string;
   sending: boolean;
   models?: SelectableModel[];
-  pendingImageName?: string | null;
+  pendingImage?: ChatImage | null;
+  localErrors?: string[];
   onDraft: (v: string) => void;
   onSend: () => void;
   onSelectModel?: (providerId: string, modelId: string) => void;
   onPickImage?: (file: File) => void;
+  onClearPendingImage?: () => void;
 }) {
   const agent = props.agent;
   const avatar = agent ? parseBlobAvatar(agent.avatar) : null;
   const lines = agent ? greeting(agent, props.me) : [];
   const agentTasks = props.tasks.filter((t) => t.agentId === agent?.id).slice().reverse();
   const stamp = agentTasks[0]?.createdAt ?? agent?.createdAt;
-  const typing = agent ? showTyping(agentTasks, props.events, props.sending) : false;
+  const thinking = agent ? showThinking(agentTasks, props.events, props.sending) : false;
+  const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
+  const centerRef = useRef<HTMLElement>(null);
+  const focusedRef = useRef(false);
+
+  function openLightbox(src: string, name: string, el: HTMLElement) {
+    setLightbox({ src, name, originEl: el });
+  }
+
+  function takeImageFile(file: File | null | undefined) {
+    if (!file || !file.type.startsWith('image/')) return;
+    props.onPickImage?.(file);
+  }
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!agent || !focusedRef.current) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            takeImageFile(file);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- takeImageFile closes over onPickImage
+  }, [agent, props.onPickImage]);
 
   return (
-    <section className="ob-center">
+    <section
+      className="ob-center"
+      ref={centerRef}
+      tabIndex={-1}
+      onFocusCapture={() => {
+        focusedRef.current = true;
+      }}
+      onBlurCapture={(e) => {
+        const next = e.relatedTarget as Node | null;
+        if (!centerRef.current?.contains(next)) focusedRef.current = false;
+      }}
+    >
       <header className="ob-chat-head ob-drag">
         {agent && avatar ? (
           <span className="ob-no-drag" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
@@ -181,31 +242,88 @@ export function ChatColumn(props: {
           <div className="ob-thread">
             {stamp ? <div className="ob-date">{formatStamp(stamp)}</div> : null}
             {lines.map((line) => (
-              <BotRow key={line} avatar={avatar!} accent={agent.accent}>
-                {line}
-              </BotRow>
+              <div key={line} className="ob-msg bot">
+                <BotBubble>{line}</BotBubble>
+              </div>
             ))}
             {agentTasks.map((task) => {
-              const replies = botRepliesForTask(props.events, task.id);
+              const replies = botRepliesForTask(props.events, task);
+              const image = loadChatImage(task.id);
+              const text = stripImageAttachNote(task.objective);
               return (
                 <div key={task.id} style={{ display: 'contents' }}>
-                  <UserRow>{task.objective}</UserRow>
+                  <UserBubble text={text} image={image} onOpenImage={openLightbox} />
                   {replies.map((r) => (
-                    <BotRow key={r.id} avatar={avatar!} accent={agent.accent}>
-                      {r.text}
-                    </BotRow>
+                    <div key={r.id} className="ob-msg bot">
+                      <BotBubble error={r.error}>{r.text}</BotBubble>
+                    </div>
                   ))}
                 </div>
               );
             })}
-            {typing && avatar ? <BotRow avatar={avatar} accent={agent.accent} typing /> : null}
+            {(props.localErrors ?? []).map((err, i) => (
+              <div key={`local-err-${i}`} className="ob-msg bot">
+                <BotBubble error>{sanitizeErrorMessage(err)}</BotBubble>
+              </div>
+            ))}
           </div>
+          {thinking && avatar ? (
+            <div className="ob-think-dock" role="status" aria-live="polite">
+              <Blob shape={avatar.shape} color={agent.accent} eyes={avatar.eyes} size="xs" animate="work" />
+              <span>Thinking…</span>
+            </div>
+          ) : null}
           <div className="ob-composer-wrap">
+            {props.pendingImage ? (
+              <div className="ob-attach-chip">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className="ob-attach-thumb"
+                  src={props.pendingImage.dataUrl}
+                  alt=""
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) =>
+                    openLightbox(props.pendingImage!.dataUrl, props.pendingImage!.name, e.currentTarget)
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openLightbox(props.pendingImage!.dataUrl, props.pendingImage!.name, e.currentTarget);
+                    }
+                  }}
+                />
+                <span className="ob-attach-meta">{props.pendingImage.name}</span>
+                <button
+                  type="button"
+                  className="ob-icon-btn ob-attach-remove"
+                  title="Remove image"
+                  aria-label="Remove image"
+                  onClick={() => props.onClearPendingImage?.()}
+                >
+                  <IconClose size={14} />
+                </button>
+              </div>
+            ) : null}
             <form
               className="ob-composer"
               onSubmit={(e) => {
                 e.preventDefault();
                 props.onSend();
+              }}
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (const item of items) {
+                  if (item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (file) {
+                      e.preventDefault();
+                      takeImageFile(file);
+                      return;
+                    }
+                  }
+                }
               }}
             >
               <ComposerPlusMenu
@@ -219,8 +337,8 @@ export function ChatColumn(props: {
                 value={props.draft}
                 onChange={(e) => props.onDraft(e.target.value)}
                 placeholder={
-                  props.pendingImageName
-                    ? `Image ready: ${props.pendingImageName} — add a message`
+                  props.pendingImage
+                    ? `Image ready: ${props.pendingImage.name} — add a message`
                     : `Message ${agent.name}`
                 }
                 disabled={props.sending}
@@ -232,6 +350,7 @@ export function ChatColumn(props: {
           </div>
         </>
       )}
+      <ImageLightbox target={lightbox} onClose={() => setLightbox(null)} />
     </section>
   );
 }

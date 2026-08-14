@@ -738,7 +738,7 @@
   margin: 8px 0 4px;
 }
 
-/* Chat rows: bot left (+ blob), user right; gutters from thread padding */
+/* Chat rows: bot left (text-only), user right; gutters from thread padding */
 .ob-msg {
   display: flex;
   align-items: flex-end;
@@ -774,6 +774,47 @@
 
 .ob-bubble.bot {
   background: var(--color-bg-elevated);
+}
+
+.ob-bubble.bot.error {
+  background: color-mix(in srgb, var(--color-error) 14%, var(--color-bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+  color: #fecaca;
+}
+
+.ob-bubble.user .ob-msg-text {
+  white-space: pre-wrap;
+}
+
+.ob-msg-image {
+  display: block;
+  max-width: min(280px, 70vw);
+  max-height: 220px;
+  border-radius: 12px;
+  margin-top: 8px;
+  object-fit: cover;
+  cursor: zoom-in;
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+.ob-msg-image + .ob-msg-text,
+.ob-msg-text + .ob-msg-image {
+  margin-top: 8px;
+}
+
+.ob-think-dock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 36px 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.ob-think-dock .ob-blob-root {
+  flex-shrink: 0;
 }
 
 .ob-typing {
@@ -1048,6 +1089,11 @@
   cursor: pointer;
   text-align: left;
   font-size: 13px;
+  transition: background var(--ob-hover-duration, 140ms) ease;
+}
+
+.ob-routine-row:hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
 }
 
 .ob-btn {
@@ -1072,9 +1118,13 @@
 .ob-btn.ghost {
   background: transparent;
   color: var(--color-text-secondary);
+  transition:
+    background var(--ob-hover-duration, 140ms) ease,
+    color var(--ob-hover-duration, 140ms) ease;
 }
 
 .ob-btn.ghost:hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
   color: var(--color-text-primary);
 }
 
@@ -1169,6 +1219,14 @@
   text-align: left;
   cursor: pointer;
   font-size: 13px;
+  transition:
+    background var(--ob-hover-duration, 140ms) ease,
+    color var(--ob-hover-duration, 140ms) ease;
+}
+
+.ob-add:hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
+  color: var(--color-text-primary);
 }
 
 .ob-history {
@@ -1254,10 +1312,18 @@
   border-radius: 10px;
   cursor: pointer;
   font-size: 13px;
+  transition:
+    background var(--ob-hover-duration, 140ms) ease,
+    color var(--ob-hover-duration, 140ms) ease;
+}
+
+.ob-settings-nav > button:not(.ob-btn):hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
+  color: var(--color-text-primary);
 }
 
 .ob-settings-nav > button.active {
-  background: var(--color-bg-elevated);
+  background: var(--ob-bg-elevated, var(--color-bg-elevated));
   color: var(--color-text-primary);
 }
 
@@ -1284,6 +1350,12 @@
 .ob-settings-error {
   margin: 0 0 12px;
   color: #f87171;
+  font-size: 13px;
+}
+
+.ob-settings-success {
+  margin: 0 0 12px;
+  color: #86efac;
   font-size: 13px;
 }
 
@@ -1381,10 +1453,11 @@
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+  transition: background var(--ob-hover-duration, 140ms) ease;
 }
 
 .ob-plus-menu > button:hover {
-  background: var(--color-bg-input);
+  background: var(--ob-bg-hover, var(--color-bg-hover));
 }
 
 .ob-plus-flyout {
@@ -1415,11 +1488,12 @@
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+  transition: background var(--ob-hover-duration, 140ms) ease;
 }
 
 .ob-plus-flyout > button:hover,
 .ob-plus-flyout > button.selected {
-  background: var(--color-bg-input);
+  background: var(--ob-bg-hover, var(--color-bg-hover));
 }
 
 .ob-pfp {
@@ -1447,10 +1521,145 @@
   padding: 4px;
   border-radius: 12px;
   cursor: pointer;
+  transition: background var(--ob-hover-duration, 140ms) ease;
+}
+
+.ob-collapsed-stack button:hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
 }
 
 .ob-collapsed-stack button.selected {
+  background: var(--ob-bg-elevated, var(--color-bg-elevated));
+}
+
+.ob-collapsed-stack button.selected:hover {
+  background: var(--ob-bg-hover, var(--color-bg-hover));
+}
+
+/* Composer attachment chip */
+.ob-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 4px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 12px;
   background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-default);
+  max-width: 100%;
+}
+
+.ob-attach-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  cursor: zoom-in;
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+.ob-attach-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ob-attach-remove {
+  flex-shrink: 0;
+}
+
+/* Fullscreen image lightbox */
+.ob-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+}
+
+.ob-lightbox-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  border: none;
+  padding: 0;
+  cursor: default;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.ob-lightbox.open .ob-lightbox-scrim {
+  opacity: 1;
+}
+
+.ob-lightbox-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ob-lightbox-img {
+  position: absolute;
+  display: block;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  transform-origin: top left;
+  pointer-events: auto;
+  will-change: left, top, width, height;
+  transition:
+    left 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    top 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 280ms cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 280ms ease;
+}
+
+.ob-lightbox-actions {
+  position: absolute;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 180ms ease 80ms;
+  pointer-events: auto;
+}
+
+.ob-lightbox.open .ob-lightbox-actions {
+  opacity: 1;
+}
+
+.ob-lightbox-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 999px;
+  padding: 10px 18px;
+  background: rgba(28, 28, 28, 0.92);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background var(--ob-hover-duration, 140ms) ease;
+}
+
+.ob-lightbox-pill:hover {
+  background: rgba(42, 42, 42, 0.96);
 }
 
 @media (max-width: 900px) {
@@ -1476,10 +1685,27 @@
   .ob-rail .ob-search,
   .ob-rail .ob-tiles,
   .ob-bot-row,
+  .ob-icon-btn,
+  .ob-tile,
+  .ob-plugins,
+  .ob-profile,
+  .ob-menu button,
+  .ob-menu a,
+  .ob-ctx-menu button,
+  .ob-plus-menu > button,
+  .ob-plus-flyout > button,
+  .ob-settings-nav > button,
+  .ob-collapsed-stack button,
+  .ob-add,
+  .ob-routine-row,
+  .ob-btn.ghost,
   .ob-right,
   .ob-switch i,
   .ob-create-bot-fields input,
-  .ob-create-bot-fields textarea {
+  .ob-create-bot-fields textarea,
+  .ob-lightbox-scrim,
+  .ob-lightbox-img,
+  .ob-lightbox-actions {
     transition: none !important;
   }
 

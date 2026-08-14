@@ -47,6 +47,8 @@ export type TaskRow = {
   status: string;
   createdAt: string;
   completedAt?: string | null;
+  errorMessage?: string | null;
+  errorCode?: string | null;
 };
 
 export type EventRow = {

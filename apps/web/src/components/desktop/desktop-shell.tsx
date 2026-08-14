@@ -15,10 +15,12 @@ import { CommandPalette } from '../command-palette';
 import { BotContextMenu, type BotContextMenuState } from './bot-context-menu';
 import { BotRail } from './bot-rail';
 import { ChatColumn } from './chat-column';
+import { storeChatImage } from './chat-images';
 import { CreateBotWidget } from './create-bot-widget';
 import { IconComputer } from './icons';
 import { readRailPrefs, setPinned, toggleId, writeRailPrefs, type RailPrefs } from './rail-prefs';
 import { RightPanel } from './right-panel';
+import { sanitizeErrorMessage } from './sanitize-error';
 import { SettingsPanel } from './settings-panel';
 import type { AgentRow, EventRow, Me, RightMode, RoutineRow, SelectableModel, TaskRow } from './types';
 import './desktop-shell.css';
@@ -70,6 +72,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [pendingImage, setPendingImage] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [localErrors, setLocalErrors] = useState<string[]>([]);
   const [settingsSection, setSettingsSection] = useState<'profile' | 'providers' | 'about'>('profile');
   const [pendingCreateAfterGate, setPendingCreateAfterGate] = useState(false);
   const [skipProviderGate, setSkipProviderGate] = useState(false);
@@ -163,6 +166,12 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     }, 4000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    setLocalErrors([]);
+    setPendingImage(null);
+    setDraft('');
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -342,6 +351,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   async function send() {
     if (!agent || (!draft.trim() && !pendingImage) || sending) return;
     setSending(true);
+    setLocalErrors([]);
     const text = draft.trim();
     const image = pendingImage;
     const objective = image
@@ -350,7 +360,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     setDraft('');
     setPendingImage(null);
     try {
-      await api('/api/v1/tasks', {
+      const res = await api<{ id: string }>('/api/v1/tasks', {
         method: 'POST',
         body: JSON.stringify({
           agentId: agent.id,
@@ -360,7 +370,11 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           vmId: agent.vmId,
         }),
       });
+      if (image && res.id) storeChatImage(res.id, image);
       await loadTasks(agent.id);
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : 'Failed to send message';
+      setLocalErrors((prev) => [...prev, sanitizeErrorMessage(raw)]);
     } finally {
       setSending(false);
     }
@@ -510,7 +524,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           draft={draft}
           sending={sending}
           models={models}
-          pendingImageName={pendingImage?.name ?? null}
+          pendingImage={pendingImage}
+          localErrors={localErrors}
           onDraft={setDraft}
           onSend={() => void send()}
           onSelectModel={(providerId, modelId) => {
@@ -519,10 +534,11 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           onPickImage={(file) => {
             const reader = new FileReader();
             reader.onload = () => {
-              setPendingImage({ name: file.name, dataUrl: String(reader.result ?? '') });
+              setPendingImage({ name: file.name || 'pasted-image.png', dataUrl: String(reader.result ?? '') });
             };
             reader.readAsDataURL(file);
           }}
+          onClearPendingImage={() => setPendingImage(null)}
         />
       ) : (
         <div className="ob-page">{children}</div>

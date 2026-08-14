@@ -28,7 +28,7 @@
 }
 
 .ob-blob-root.ob-blob-work .ob-blob-body {
-  animation: ob-blob-think 1.6s ease-in-out infinite;
+  animation: ob-blob-think 3.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -37,6 +37,10 @@
   animation: ob-blob-work-gaze 1.6s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-work .ob-blob-fill {
+  animation: ob-blob-work-hue 2.8s ease-in-out infinite;
 }
 
 .ob-blob-root.ob-blob-pulse {
@@ -164,14 +168,21 @@
   0% {
     transform: rotate(0deg) scale(1);
   }
-  25% {
-    transform: rotate(12deg) scale(1.05);
+  18% {
+    transform: rotate(28deg) scale(1.06);
   }
-  50% {
+  36% {
     transform: rotate(180deg) scale(1);
   }
-  75% {
-    transform: rotate(348deg) scale(1.05);
+  48% {
+    /* Occasional flip feel */
+    transform: rotate(180deg) scaleX(-1.02) scaleY(1.04);
+  }
+  58% {
+    transform: rotate(200deg) scaleX(1) scale(1.05);
+  }
+  78% {
+    transform: rotate(340deg) scale(1.04);
   }
   100% {
     transform: rotate(360deg) scale(1);
@@ -185,6 +196,19 @@
   }
   50% {
     transform: translate(0, -1px);
+  }
+}
+
+@keyframes ob-blob-work-hue {
+  0%,
+  100% {
+    filter: hue-rotate(0deg) saturate(1);
+  }
+  40% {
+    filter: hue-rotate(18deg) saturate(1.15);
+  }
+  70% {
+    filter: hue-rotate(-12deg) saturate(1.08);
   }
 }
 
@@ -394,6 +418,7 @@
   .ob-blob-root.ob-blob-idle .ob-blob-eyes,
   .ob-blob-root.ob-blob-work .ob-blob-body,
   .ob-blob-root.ob-blob-work .ob-blob-gaze,
+  .ob-blob-root.ob-blob-work .ob-blob-fill,
   .ob-blob-root.ob-blob-pulse,
   .ob-blob-root.ob-blob-morphing .ob-blob-layer-in,
   .ob-blob-root.ob-blob-morphing .ob-blob-layer-out,
@@ -404,6 +429,11 @@
   .ob-blob-swatch {
     animation: none !important;
     transition: none !important;
+    filter: none !important;
+  }
+
+  .ob-blob-root.ob-blob-work {
+    animation: ob-blob-work-pulse 1.6s ease-in-out infinite !important;
   }
 
   .ob-blob-fill {
@@ -412,5 +442,17 @@
 
   .ob-blob-particle {
     display: none;
+  }
+}
+
+@keyframes ob-blob-work-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.82;
+    transform: scale(1.04);
   }
 }
