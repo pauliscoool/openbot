@@ -137,7 +137,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       organizationId: task.organizationId,
       agentId: agent.id,
       name: inst.id,
-      provider: cfg.OPENBOT_DEMO_MODE ? 'simulated' : cfg.OPENBOT_VM_PROVIDER,
+      provider: cfg.OPENBOT_DEMO_MODE || cfg.OPENBOT_VM_PROVIDER === 'simulated' ? 'local' : cfg.OPENBOT_VM_PROVIDER,
       persistence: agent.computerPersistence,
       lifecycle: inst.lifecycle,
       containerId: inst.containerId,
@@ -392,7 +392,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
         const report = {
           summary: response.text,
           verification: result,
-          warnings: cfg.OPENBOT_DEMO_MODE ? ['Ran in demo mode — computer was simulated.'] : [],
+          warnings: cfg.OPENBOT_DEMO_MODE ? ['Ran with local computer workspace (not a cloud VM).'] : [],
         };
         await db.insert(usageRecords).values({
           id: createId('use'),
@@ -412,8 +412,9 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
           type: 'task.completed',
           organizationId: task.organizationId,
           taskId,
+          agentId: agent.id,
           actor: 'runtime',
-          summary: 'Task completed',
+          summary: response.text.slice(0, 2000) || 'Done.',
           payload: report,
           severity: 'SUCCESS',
         });
@@ -584,9 +585,10 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       type: 'task.failed',
       organizationId: task.organizationId,
       taskId,
+      agentId: agent.id,
       actor: 'runtime',
       summary: message,
-      payload: { class: cls },
+      payload: { class: cls, errorCode: err instanceof OpenBotError ? err.code : undefined },
       severity: 'ERROR',
     });
   } finally {

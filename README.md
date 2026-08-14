@@ -6,6 +6,8 @@
 
 **Local desktop AI agents with their own computers.**
 
+OpenBot — created by **Paul Dimov**. © Paul Dimov.
+
 [![License](https://img.shields.io/badge/license-Apache%202.0-7C3AED?style=flat-square)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-8B5CF6?style=flat-square)](package.json)
 [![pnpm](https://img.shields.io/badge/pnpm-10-a855f7?style=flat-square)](package.json)

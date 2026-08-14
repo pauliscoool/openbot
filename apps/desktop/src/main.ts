@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,15 +19,11 @@ function resourcesDir(): string {
 }
 
 function iconPath(): string {
-  const packaged = join(process.resourcesPath, 'build', 'icon.png');
-  const asarBuild = join(app.getAppPath(), 'build', 'icon.png');
-  const dev = join(app.getAppPath(), 'build', 'icon.png');
-  // Packaged: electron-builder may put icon next to resources or under buildResources copy
   const candidates = [
-    packaged,
     join(process.resourcesPath, 'icon.png'),
-    asarBuild,
-    dev,
+    join(process.resourcesPath, 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon-16.png'),
     join(app.getAppPath(), '..', 'build', 'icon.png'),
   ];
   for (const p of candidates) {
@@ -295,6 +291,8 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Embedded computer browser (<webview>) on the Computers workspace page
+      webviewTag: true,
       // Keep timers / fetch / VM polling alive when minimized or unfocused
       backgroundThrottling: false,
     },
@@ -385,6 +383,12 @@ app.setPath('userData', join(app.getPath('appData'), 'OpenBot'));
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.openbot.app');
 }
+
+ipcMain.on('openbot:open-external', (_event, url: unknown) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    void shell.openExternal(url);
+  }
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

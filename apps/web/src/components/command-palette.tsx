@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 
-export function CommandPalette() {
+export function CommandPalette(props: { onCreateBot?: () => void }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<{
@@ -53,16 +53,20 @@ export function CommandPalette() {
         />
         <div className="max-h-72 overflow-auto p-2 text-[13px]">
           {[
-            { label: 'Create bot', href: '/agents/new' },
-            { label: 'Create task', href: '/tasks/new' },
-            { label: 'Approvals', href: '/approvals' },
-            { label: 'Settings', href: '/settings' },
+            { label: 'Create bot', href: '/?createBot=1', action: 'create' as const },
+            { label: 'Create task', href: '/tasks/new', action: 'nav' as const },
+            { label: 'Approvals', href: '/approvals', action: 'nav' as const },
+            { label: 'Settings', href: '/settings', action: 'nav' as const },
           ].map((c) => (
             <button
               key={c.href}
               className="block w-full rounded-[10px] px-3 py-2 text-left hover:bg-[#222228]"
               onClick={() => {
-                router.push(c.href);
+                if (c.action === 'create' && props.onCreateBot) {
+                  props.onCreateBot();
+                } else {
+                  router.push(c.href);
+                }
                 setOpen(false);
               }}
             >

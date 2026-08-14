@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "OpenBot desktop app (Windows NSIS, macOS DMG/ZIP, Linux AppImage/deb)",
-  "author": "OpenBot",
+  "author": "Paul Dimov",
   "main": "dist/main.cjs",
   "scripts": {
     "dev": "node scripts/build.mjs --dev && electron .",
