@@ -1,19 +1,40 @@
-/* Idle blob motion — eyes blink / glance; tiny body nudge. Shape paths stay static. */
+/* Blob motion — idle blink/gaze (rail), work spin (thinking). Default is static. */
 
-.ob-blob-root.ob-blob-animate .ob-blob-body {
+.ob-blob-root {
+  overflow: visible;
+}
+
+.ob-blob-root svg {
+  overflow: visible;
+  display: block;
+}
+
+.ob-blob-root.ob-blob-idle .ob-blob-body {
   animation: ob-blob-nudge 5.5s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.ob-blob-root.ob-blob-animate .ob-blob-gaze {
+.ob-blob-root.ob-blob-idle .ob-blob-gaze {
   animation: ob-blob-gaze 8s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.ob-blob-root.ob-blob-animate .ob-blob-eyes {
+.ob-blob-root.ob-blob-idle .ob-blob-eyes {
   animation: ob-blob-blink 4.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-work .ob-blob-body {
+  animation: ob-blob-think 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ob-blob-root.ob-blob-work .ob-blob-gaze {
+  animation: ob-blob-work-gaze 1.6s ease-in-out infinite;
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -88,10 +109,40 @@
   }
 }
 
+@keyframes ob-blob-think {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(12deg) scale(1.05);
+  }
+  50% {
+    transform: rotate(180deg) scale(1);
+  }
+  75% {
+    transform: rotate(348deg) scale(1.05);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes ob-blob-work-gaze {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(0, -1px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ob-blob-root.ob-blob-animate .ob-blob-body,
-  .ob-blob-root.ob-blob-animate .ob-blob-gaze,
-  .ob-blob-root.ob-blob-animate .ob-blob-eyes {
+  .ob-blob-root.ob-blob-idle .ob-blob-body,
+  .ob-blob-root.ob-blob-idle .ob-blob-gaze,
+  .ob-blob-root.ob-blob-idle .ob-blob-eyes,
+  .ob-blob-root.ob-blob-work .ob-blob-body,
+  .ob-blob-root.ob-blob-work .ob-blob-gaze {
     animation: none !important;
   }
 }

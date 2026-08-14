@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { CommandPalette } from '../command-palette';
 import { BotRail } from './bot-rail';
 import { ChatColumn } from './chat-column';
+import { IconComputer } from './icons';
 import { RightPanel } from './right-panel';
 import { SettingsPanel } from './settings-panel';
 import type { AgentRow, EventRow, Me, RightMode, RoutineRow, SelectableModel, TaskRow } from './types';
@@ -127,7 +128,17 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       return;
     }
     api<{ events: EventRow[] }>(`/api/v1/agents/${selectedId}/events`)
-      .then((r) => setEvents(r.events))
+      .then((r) => {
+        // Replace (do not append) — avoids duplicating history on remount / Strict Mode.
+        const seen = new Set<string>();
+        setEvents(
+          r.events.filter((e) => {
+            if (!e?.id || seen.has(e.id)) return false;
+            seen.add(e.id);
+            return true;
+          }),
+        );
+      })
       .catch(() => undefined);
     api<{ routines: RoutineRow[] }>(`/api/v1/agents/${selectedId}/routines`)
       .then((r) => setRoutines(r.routines))
@@ -137,7 +148,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     es.onmessage = (m) => {
       try {
         const ev = JSON.parse(m.data) as EventRow;
-        setEvents((prev) => [...prev, ev]);
+        if (!ev?.id) return;
+        setEvents((prev) => (prev.some((x) => x.id === ev.id) ? prev : [...prev, ev]));
         // Keep task status fresh so the typing bubble clears when work settles.
         void loadTasks(selectedId);
       } catch {
@@ -337,15 +349,10 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           events={events}
           draft={draft}
           sending={sending}
-          rightCollapsed={rightCollapsed}
           models={models}
           pendingImageName={pendingImage?.name ?? null}
           onDraft={setDraft}
           onSend={() => void send()}
-          onOpenRight={() => {
-            setRightCollapsed(false);
-            writeFlag('openbot.inspectorCollapsed', false);
-          }}
           onSelectModel={(providerId, modelId) => {
             void patchAgent({ modelProvider: providerId, model: modelId });
           }}
@@ -360,6 +367,21 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       ) : (
         <div className="ob-page">{children}</div>
       )}
+      {agent ? (
+        <button
+          type="button"
+          className="ob-titlebar-computer ob-no-drag"
+          title={`${agent.name}'s computer`}
+          aria-label="Open computer panel"
+          onClick={() => {
+            setMode('computer');
+            setRightCollapsed(false);
+            writeFlag('openbot.inspectorCollapsed', false);
+          }}
+        >
+          <IconComputer size={15} />
+        </button>
+      ) : null}
       <RightPanel
         agent={agent}
         mode={mode}
@@ -438,8 +460,10 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start' }}>
             <Blob shape="cloud" color={OPENBOT_BRAND_COLOR} eyes="dashes" size="md" animate={false} />
             <p style={{ margin: 0 }}>
-              Persistent AI bots with isolated virtual computers. This is a local desktop build.
+              OpenBot — created by Paul Dimov. Persistent AI bots with isolated virtual computers. This is a local
+              desktop build.
             </p>
+            <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: 12 }}>© Paul Dimov</p>
           </div>
         </Modal>
       ) : null}

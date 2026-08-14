@@ -30,7 +30,7 @@ export function BlobPicker(props: {
               }}
               aria-label={shape}
             >
-              <Blob shape={shape} color={props.accent} eyes={props.avatar.eyes} size="md" />
+              <Blob shape={shape} color={props.accent} eyes={props.avatar.eyes} size="md" animate={false} />
             </button>
           );
         })}

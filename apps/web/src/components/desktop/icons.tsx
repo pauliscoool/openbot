@@ -45,6 +45,16 @@ export function IconGear({ size = 16 }: { size?: number }) {
   );
 }
 
+/** Simple white line-art monitor (square + stand) for the titlebar computer control. */
+export function IconComputer({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+      <rect x="5" y="4" width="14" height="11" rx="1.5" />
+      <path d="M9 19h6M12 15v4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconChevrons({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">

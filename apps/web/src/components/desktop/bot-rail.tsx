@@ -112,6 +112,7 @@ export function BotRail(props: {
           </button>
           {filtered.map((a) => {
             const avatar = parseBlobAvatar(a.avatar);
+            const status = railStatusDot(a, props.tasks);
             return (
               <button
                 key={a.id}
@@ -125,7 +126,8 @@ export function BotRail(props: {
                   color={a.accent}
                   eyes={avatar.eyes}
                   size="sm"
-                  statusDot={railStatusDot(a, props.tasks)}
+                  statusDot={status}
+                  animate={status === 'working' ? 'work' : 'idle'}
                 />
               </button>
             );
@@ -181,6 +183,7 @@ export function BotRail(props: {
           filtered.map((a) => {
             const avatar = parseBlobAvatar(a.avatar);
             const latest = latestByAgent.get(a.id);
+            const status = railStatusDot(a, props.tasks);
             return (
               <button
                 key={a.id}
@@ -193,7 +196,8 @@ export function BotRail(props: {
                   color={a.accent}
                   eyes={avatar.eyes}
                   size="sm"
-                  statusDot={railStatusDot(a, props.tasks)}
+                  statusDot={status}
+                  animate={status === 'working' ? 'work' : 'idle'}
                 />
                 <div className="ob-bot-meta">
                   <div className="ob-bot-name">

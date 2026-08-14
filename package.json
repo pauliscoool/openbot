@@ -1,7 +1,8 @@
 {
   "name": "openbot",
   "private": true,
-  "description": "Local desktop AI agents with their own computers",
+  "description": "Local desktop AI agents with their own computers — created by Paul Dimov",
+  "author": "Paul Dimov",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

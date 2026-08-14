@@ -1054,15 +1054,70 @@ export async function startApi(options: StartApiOptions = {}) {
   for (const action of ['start', 'stop', 'restart'] as const) {
     app.post(`/api/v1/vms/:id/${action}`, async (req, reply) => {
       try {
-        await requireSession(auth, req);
+        const s = await requireSession(auth, req);
         const id = (req.params as { id: string }).id;
+        const [row] = await db
+          .select()
+          .from(virtualComputers)
+          .where(and(eq(virtualComputers.id, id), eq(virtualComputers.organizationId, s.organizationId)));
+        if (!row) throw new OpenBotError(ErrorCode.VM_NOT_READY, 'Computer not found');
         await compute[action](id);
-        return { ok: true };
+        const lifecycle = action === 'stop' ? 'STOPPED' : action === 'start' ? 'RUNNING' : 'RUNNING';
+        await db
+          .update(virtualComputers)
+          .set({ lifecycle, updatedAt: new Date() })
+          .where(eq(virtualComputers.id, id));
+        return { ok: true, lifecycle };
       } catch (err) {
         return sendError(reply, err);
       }
     });
   }
+
+  /** Ensure simulated/real VM is hydrated and ready for live preview — used on Open computer. */
+  app.post('/api/v1/vms/:id/ensure', async (req, reply) => {
+    try {
+      const s = await requireSession(auth, req);
+      const id = (req.params as { id: string }).id;
+      const [row] = await db
+        .select()
+        .from(virtualComputers)
+        .where(and(eq(virtualComputers.id, id), eq(virtualComputers.organizationId, s.organizationId)));
+      if (!row) throw new OpenBotError(ErrorCode.VM_NOT_READY, 'Computer not found');
+      try {
+        compute.hydrate?.({
+          id: row.id,
+          guestToken: '',
+          endpoint: '',
+          lifecycle: row.lifecycle,
+        });
+        await compute.health(row.id);
+      } catch {
+        await compute.create(row.id, {
+          name: row.name,
+          persistence: row.persistence === 'ephemeral' ? 'ephemeral' : 'persistent',
+          memoryBytes: row.memoryBytes,
+          cpu: row.cpuLimit,
+          networkPolicy: row.networkPolicy,
+          allowedDomains: row.allowedDomains ?? [],
+          demo: row.demo,
+        });
+      }
+      try {
+        await compute.start(row.id);
+      } catch {
+        /* already running */
+      }
+      await db
+        .update(virtualComputers)
+        .set({ lifecycle: 'READY', updatedAt: new Date() })
+        .where(eq(virtualComputers.id, id));
+      const [fresh] = await db.select().from(virtualComputers).where(eq(virtualComputers.id, id));
+      return { computer: fresh ?? { ...row, lifecycle: 'READY' } };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
 
   app.get('/api/v1/vms/:id/screenshot', async (req, reply) => {
     try {
