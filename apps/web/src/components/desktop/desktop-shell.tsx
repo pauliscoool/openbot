@@ -62,7 +62,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [pendingImage, setPendingImage] = useState<{ name: string; dataUrl: string } | null>(null);
-  const [settingsSection, setSettingsSection] = useState<'profile' | 'providers' | 'about'>('profile');
+  const [settingsSection, setSettingsSection] = useState<'profile' | 'local' | 'providers' | 'about'>('profile');
   const [pendingCreateAfterGate, setPendingCreateAfterGate] = useState(false);
 
   const agent = agents.find((a) => a.id === selectedId) ?? null;
@@ -163,7 +163,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
         const status = await api<{ configuredCount: number; demo: boolean }>('/api/v1/providers');
         if (status.configuredCount === 0) {
           setPendingCreateAfterGate(true);
-          setSettingsSection('providers');
+          setSettingsSection('local');
           setModal('providers-gate');
           return;
         }
@@ -410,6 +410,13 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
               }}
               onContinueDemo={() => {
                 void createBot({ allowDemo: true });
+              }}
+              onUseLocalModel={(modelId) => {
+                if (agent) void patchAgent({ modelProvider: 'local', model: modelId });
+                void loadModels();
+                if (modal === 'providers-gate' && pendingCreateAfterGate) {
+                  void loadModels().then(() => createBot({ allowDemo: false }));
+                }
               }}
             />
             {modal === 'providers-gate' && pendingCreateAfterGate ? (

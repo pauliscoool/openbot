@@ -29,6 +29,8 @@ export type ProviderRow = {
   baseUrl?: string;
   models: { id: string; name: string }[];
   keyHint?: string | null;
+  requiresApiKey?: boolean;
+  defaultModel?: string | null;
 };
 
 export type SelectableModel = {
