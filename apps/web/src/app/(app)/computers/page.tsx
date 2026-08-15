@@ -1,13 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { providerDisplayName } from '@/components/computer/provider-label';
 
 type Vm = { id: string; name: string; lifecycle: string; demo: boolean; provider: string; agentId?: string | null };
 
+function rememberComputer(vmId: string) {
+  try {
+    localStorage.setItem('openbot.computerOpen', '1');
+    localStorage.setItem('openbot.computerVmId', vmId);
+  } catch {
+    /* ignore */
+  }
+}
+
 export default function ComputersPage() {
+  const router = useRouter();
   const [vms, setVms] = useState<Vm[] | null>(null);
 
   useEffect(() => {
@@ -40,12 +50,17 @@ export default function ComputersPage() {
                   {providerDisplayName(v.provider)} · {v.lifecycle}
                 </div>
               </div>
-              <Link
-                href={`/computers/${v.id}`}
+              <button
+                type="button"
                 className="shrink-0 rounded-full bg-[#14b8a6] px-3.5 py-1.5 text-[12px] font-medium text-[#042f2e]"
+                onClick={() => {
+                  rememberComputer(v.id);
+                  if (v.agentId) router.push(`/agents/${v.agentId}`);
+                  else router.push(`/computers/${v.id}`);
+                }}
               >
                 Open computer
-              </Link>
+              </button>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img

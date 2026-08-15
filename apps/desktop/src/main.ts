@@ -238,22 +238,25 @@ function createTray(): Tray {
   const image = trayImage();
   const t = new Tray(image);
   t.setToolTip('OpenBot');
-  t.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: 'Show OpenBot',
-        click: () => showMainWindow(),
-      },
-      { type: 'separator' },
-      {
-        label: 'Quit',
-        click: () => {
-          allowQuit = true;
-          app.quit();
+  const rebuildMenu = () => {
+    t.setContextMenu(
+      Menu.buildFromTemplate([
+        {
+          label: 'Show OpenBot',
+          click: () => showMainWindow(),
         },
-      },
-    ]),
-  );
+        { type: 'separator' },
+        {
+          label: 'Quit',
+          click: () => {
+            allowQuit = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+  };
+  rebuildMenu();
   // Windows: single click / double-click both restore (notification area)
   t.on('click', () => showMainWindow());
   t.on('double-click', () => showMainWindow());
@@ -302,15 +305,30 @@ function createMainWindow(): BrowserWindow {
     return { action: 'deny' };
   });
 
-  // Close → hide to tray when available; without a tray, let the window close and quit.
+  // Close → hide to tray. Engine, tasks, and computer sessions keep running.
+  // Only Quit from the tray (allowQuit) or a failed boot tears down the runtime.
   win.on('close', (event) => {
     if (allowQuit || shuttingDown) return;
+    // Windows/macOS: always prefer tray-hide when a tray exists.
+    // If tray creation failed earlier, try once more before allowing quit.
+    if (!tray) {
+      try {
+        tray = createTray();
+      } catch (err) {
+        console.warn('[openbot-desktop] tray unavailable on close', err);
+      }
+    }
     if (!tray) return;
     event.preventDefault();
     win.hide();
+    tray.setToolTip('OpenBot — running in background');
   });
 
-  // Explicitly no-op on blur/minimize — do not stop the engine
+  win.on('show', () => {
+    tray?.setToolTip('OpenBot');
+  });
+
+  // Explicitly no-op on blur/minimize — do not stop the engine or computer sessions
   win.on('blur', () => undefined);
   win.on('minimize', () => undefined);
 
@@ -325,6 +343,14 @@ async function boot() {
     // Some Linux sessions lack a StatusNotifier/tray host — keep running without one.
     console.warn('[openbot-desktop] system tray unavailable', err);
     tray = undefined;
+    // On Windows, a missing tray would kill tasks on window close — retry with fallback.
+    if (process.platform === 'win32') {
+      try {
+        tray = createTray();
+      } catch (err2) {
+        console.warn('[openbot-desktop] Windows tray retry failed', err2);
+      }
+    }
   }
   splash = createSplash();
   const userData = app.getPath('userData');

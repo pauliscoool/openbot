@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Blob, parseBlobAvatar, type BlobAvatar } from '@openbot/ui';
 import { ComposerPlusMenu } from './composer-plus-menu';
 import { IconMic } from './icons';
+import { TaskTodoPanel } from './task-todo-panel';
 import type { AgentRow, EventRow, Me, SelectableModel, TaskRow } from './types';
 
 /** Task statuses where the bot is still “responding” (not waiting on the user / terminal). */
@@ -153,6 +154,7 @@ export function ChatColumn(props: {
   onSend: () => void;
   onSelectModel?: (providerId: string, modelId: string) => void;
   onPickImage?: (file: File) => void;
+  onOpenComputer?: () => void;
 }) {
   const agent = props.agent;
   const avatar = agent ? parseBlobAvatar(agent.avatar) : null;
@@ -201,6 +203,14 @@ export function ChatColumn(props: {
             {typing && avatar ? <BotRow avatar={avatar} accent={agent.accent} typing /> : null}
           </div>
           <div className="ob-composer-wrap">
+            {props.onOpenComputer ? (
+              <TaskTodoPanel
+                tasks={agentTasks}
+                events={props.events}
+                onOpenComputer={props.onOpenComputer}
+                hasComputer
+              />
+            ) : null}
             <form
               className="ob-composer"
               onSubmit={(e) => {

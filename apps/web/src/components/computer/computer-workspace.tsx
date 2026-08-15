@@ -11,7 +11,12 @@ type Vm = { id: string; name: string; lifecycle: string; demo: boolean; provider
 
 type Tab = 'browser' | 'terminal' | 'files';
 
-export function ComputerWorkspace(props: { vmId: string }) {
+export function ComputerWorkspace(props: {
+  vmId: string;
+  /** When true, fills the in-shell dock instead of a full page route. */
+  embedded?: boolean;
+  onClose?: () => void;
+}) {
   const [vm, setVm] = useState<Vm | null>(null);
   const [tab, setTab] = useState<Tab>('terminal');
   const [files, setFiles] = useState<string[]>([]);
@@ -41,9 +46,11 @@ export function ComputerWorkspace(props: { vmId: string }) {
     return (
       <div className="p-8">
         <p className="text-[#f87171]">{error}</p>
-        <Link href="/computers" className="mt-4 inline-block text-[13px] text-[#71717a]">
-          Back to computers
-        </Link>
+        {!props.embedded ? (
+          <Link href="/computers" className="mt-4 inline-block text-[13px] text-[#71717a]">
+            Back to computers
+          </Link>
+        ) : null}
       </div>
     );
   }
@@ -59,10 +66,16 @@ export function ComputerWorkspace(props: { vmId: string }) {
   ];
 
   return (
-    <div className="flex h-[calc(100vh-48px)] flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-[#1f1f26] px-6 py-4">
+    <div className={`flex flex-col ${props.embedded ? 'h-full min-h-0' : 'h-[calc(100vh-48px)]'}`}>
+      <header
+        className={`flex flex-wrap items-center gap-3 border-b border-[#1f1f26] ${
+          props.embedded ? 'px-4 py-3' : 'px-6 py-4'
+        }`}
+      >
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[20px] font-semibold tracking-tight">{vm.name}</h1>
+          <h1 className={`truncate font-semibold tracking-tight ${props.embedded ? 'text-[15px]' : 'text-[20px]'}`}>
+            {vm.name}
+          </h1>
           <p className="text-[12px] text-[#71717a]">
             {providerDisplayName(vm.provider)} · {vm.lifecycle}
           </p>
@@ -84,12 +97,14 @@ export function ComputerWorkspace(props: { vmId: string }) {
             </button>
           ))}
         </div>
-        <Link href="/computers" className="text-[12px] text-[#71717a] hover:text-[#a1a1aa]">
-          All computers
-        </Link>
+        {!props.embedded ? (
+          <Link href="/computers" className="text-[12px] text-[#71717a] hover:text-[#a1a1aa]">
+            All computers
+          </Link>
+        ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 p-4 md:p-6">
+      <div className={`min-h-0 flex-1 ${props.embedded ? 'p-3' : 'p-4 md:p-6'}`}>
         {tab === 'browser' ? <EmbeddedBrowser /> : null}
         {tab === 'terminal' ? <LocalTerminal vmId={vm.id} /> : null}
         {tab === 'files' ? (

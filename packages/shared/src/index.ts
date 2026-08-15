@@ -147,6 +147,7 @@ export const EventType = z.enum([
   'plan.revised',
   'plan.approved',
   'plan.rejected',
+  'plan.updated',
   'verification.started',
   'verification.passed',
   'verification.failed',

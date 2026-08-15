@@ -11,6 +11,7 @@ import {
   type BlobAvatar,
 } from '@openbot/ui';
 import { api } from '@/lib/api';
+import { ComputerDock } from '../computer/computer-dock';
 import { CommandPalette } from '../command-palette';
 import { BotContextMenu, type BotContextMenuState } from './bot-context-menu';
 import { BotRail } from './bot-rail';
@@ -82,15 +83,53 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const [creating, setCreating] = useState(false);
   const [railPrefs, setRailPrefs] = useState<RailPrefs>({ pinned: [], unread: [], hidden: [] });
   const [ctxMenu, setCtxMenu] = useState<BotContextMenuState | null>(null);
+  const [computerOpen, setComputerOpen] = useState(false);
+  const [computerVmId, setComputerVmId] = useState<string | null>(null);
 
   const agent = agents.find((a) => a.id === selectedId) ?? null;
   const hasRight = chatRoute && Boolean(agent);
-  const showRight = hasRight && !rightCollapsed;
+  const showRight = hasRight && !rightCollapsed && !computerOpen;
+  const showComputerDock = chatRoute && Boolean(agent) && computerOpen && Boolean(computerVmId);
 
   useEffect(() => {
     setRailCollapsed(readFlag('openbot.railCollapsed'));
     setRightCollapsed(readFlag('openbot.inspectorCollapsed'));
+    setComputerOpen(readFlag('openbot.computerOpen'));
+    try {
+      const vm = localStorage.getItem('openbot.computerVmId');
+      if (vm) setComputerVmId(vm);
+    } catch {
+      /* ignore */
+    }
   }, []);
+
+  // Restore in-shell computer when returning to a chat with a remembered VM.
+  useEffect(() => {
+    if (!selectedId) return;
+    if (readFlag('openbot.computerOpen')) {
+      setComputerOpen(true);
+      try {
+        const vm = localStorage.getItem('openbot.computerVmId');
+        if (vm) setComputerVmId(vm);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!agent) {
+      return;
+    }
+    if (computerOpen && agent.vmId && (!computerVmId || computerVmId !== agent.vmId)) {
+      setComputerVmId(agent.vmId);
+      try {
+        localStorage.setItem('openbot.computerVmId', agent.vmId);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [agent, computerOpen, computerVmId]);
 
   useEffect(() => {
     setRailPrefs(readRailPrefs(me?.id));
@@ -339,6 +378,41 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     persistRailPrefs({ ...railPrefs, unread: railPrefs.unread.filter((x) => x !== id) });
   }
 
+  async function openComputer() {
+    if (!agent) return;
+    let vmId = agent.vmId ?? computerVmId;
+    if (!vmId) {
+      const created = await api<{ id?: string }>(`/api/v1/agents/${agent.id}/computer`, {
+        method: 'POST',
+      }).catch(() => ({ id: undefined }));
+      vmId = created.id ?? null;
+      if (vmId) {
+        setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, vmId } : a)));
+      }
+    }
+    if (!vmId) {
+      setMode('computer');
+      setRightCollapsed(false);
+      writeFlag('openbot.inspectorCollapsed', false);
+      return;
+    }
+    setComputerVmId(vmId);
+    setComputerOpen(true);
+    writeFlag('openbot.computerOpen', true);
+    try {
+      localStorage.setItem('openbot.computerVmId', vmId);
+    } catch {
+      /* ignore */
+    }
+    // Ensure chat route so dock stays in-shell (never navigate away to /computers/:id).
+    if (!selectedId) router.push(`/agents/${agent.id}`);
+  }
+
+  function closeComputer() {
+    setComputerOpen(false);
+    writeFlag('openbot.computerOpen', false);
+  }
+
   async function send() {
     if (!agent || (!draft.trim() && !pendingImage) || sending) return;
     setSending(true);
@@ -356,7 +430,8 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           agentId: agent.id,
           objective,
           title: (text || image?.name || 'Task').slice(0, 80),
-          planFirst: false,
+          // Plan must pass before any tool/computer execution.
+          planFirst: true,
           vmId: agent.vmId,
         }),
       });
@@ -432,8 +507,9 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const shellClass = [
     'ob-shell',
     railCollapsed ? 'rail-collapsed' : '',
-    hasRight ? '' : 'right-hidden',
-    hasRight && !showRight ? 'right-collapsed' : '',
+    hasRight || showComputerDock ? '' : 'right-hidden',
+    hasRight && !showRight && !showComputerDock ? 'right-collapsed' : '',
+    showComputerDock ? 'computer-open' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -513,6 +589,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
           pendingImageName={pendingImage?.name ?? null}
           onDraft={setDraft}
           onSend={() => void send()}
+          onOpenComputer={() => void openComputer()}
           onSelectModel={(providerId, modelId) => {
             void patchAgent({ modelProvider: providerId, model: modelId });
           }}
@@ -527,61 +604,50 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       ) : (
         <div className="ob-page">{children}</div>
       )}
-      {agent && !showRight ? (
+      {agent && !showRight && !showComputerDock ? (
         <button
           type="button"
           className="ob-titlebar-computer ob-no-drag"
           title={`Open ${agent.name}'s computer`}
           aria-label="Open computer"
-          onClick={() => {
-            void (async () => {
-              let vmId = agent.vmId;
-              if (!vmId) {
-                const created = await api<{ id?: string }>(`/api/v1/agents/${agent.id}/computer`, {
-                  method: 'POST',
-                }).catch(() => ({ id: undefined }));
-                vmId = created.id ?? null;
-                if (vmId) {
-                  setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, vmId } : a)));
-                }
-              }
-              if (vmId) {
-                router.push(`/computers/${vmId}`);
-                return;
-              }
-              setMode('computer');
-              setRightCollapsed(false);
-              writeFlag('openbot.inspectorCollapsed', false);
-            })();
-          }}
+          onClick={() => void openComputer()}
         >
           <IconComputer size={16} />
         </button>
       ) : null}
-      <RightPanel
-        agent={agent}
-        mode={mode}
-        collapsed={!showRight}
-        routines={routines}
-        routine={routine}
-        runs={runs}
-        onMode={setMode}
-        onCollapse={() => {
-          setRightCollapsed(true);
-          writeFlag('openbot.inspectorCollapsed', true);
-        }}
-        onPatchAgent={(p) => void patchAgent(p)}
-        onCreateRoutine={() => void createRoutine()}
-        onOpenRoutine={(id) => {
-          const found = routines.find((r) => r.id === id) ?? null;
-          setRoutine(found);
-          setMode('routine');
-        }}
-        onPatchRoutine={(p) => void patchRoutine(p)}
-        onDeleteRoutine={() => void deleteRoutine()}
-        onTestRun={() => void testRun()}
-        onAddTrigger={() => setModal('trigger')}
-      />
+      {showComputerDock && computerVmId ? (
+        <ComputerDock
+          vmId={computerVmId}
+          agentName={agent?.name}
+          onClose={closeComputer}
+        />
+      ) : (
+        <RightPanel
+          agent={agent}
+          mode={mode}
+          collapsed={!showRight}
+          routines={routines}
+          routine={routine}
+          runs={runs}
+          onMode={setMode}
+          onCollapse={() => {
+            setRightCollapsed(true);
+            writeFlag('openbot.inspectorCollapsed', true);
+          }}
+          onPatchAgent={(p) => void patchAgent(p)}
+          onCreateRoutine={() => void createRoutine()}
+          onOpenRoutine={(id) => {
+            const found = routines.find((r) => r.id === id) ?? null;
+            setRoutine(found);
+            setMode('routine');
+          }}
+          onOpenComputer={() => void openComputer()}
+          onPatchRoutine={(p) => void patchRoutine(p)}
+          onDeleteRoutine={() => void deleteRoutine()}
+          onTestRun={() => void testRun()}
+          onAddTrigger={() => setModal('trigger')}
+        />
+      )}
       {authError && !me ? (
         <div className="ob-modal-back">
           <div className="ob-modal">

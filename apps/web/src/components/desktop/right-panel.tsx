@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { Blob, BlobPicker, parseBlobAvatar, serializeBlobAvatar, type BlobAvatar } from '@openbot/ui';
 import { IconChevronLeft, IconChevrons, IconGear } from './icons';
 import type { AgentRow, RightMode, RoutineRow, TaskRow } from './types';
@@ -33,6 +32,7 @@ export function RightPanel(props: {
   onDeleteRoutine: () => void;
   onTestRun: () => void;
   onAddTrigger: () => void;
+  onOpenComputer?: () => void;
 }) {
   if (!props.agent) return null;
   const agent = props.agent;
@@ -65,7 +65,13 @@ export function RightPanel(props: {
         </header>
       )}
       {props.mode === 'computer' ? (
-        <ComputerPane agent={agent} routines={props.routines} onCreate={props.onCreateRoutine} onOpen={props.onOpenRoutine} />
+        <ComputerPane
+          agent={agent}
+          routines={props.routines}
+          onCreate={props.onCreateRoutine}
+          onOpen={props.onOpenRoutine}
+          onOpenComputer={props.onOpenComputer}
+        />
       ) : null}
       {props.mode === 'settings' ? (
         <SettingsPane agent={agent} onPatch={props.onPatchAgent} />
@@ -91,6 +97,7 @@ function ComputerPane(props: {
   routines: RoutineRow[];
   onCreate: () => void;
   onOpen: (id: string) => void;
+  onOpenComputer?: () => void;
 }) {
   const [tick, setTick] = useState(0);
   const [vmId, setVmId] = useState(props.agent.vmId);
@@ -171,19 +178,20 @@ function ComputerPane(props: {
         ) : null}
         {!ready ? (
           <div className="ob-vm-loading-label" role="status">
-            Preparing computer…
+            Starting desktop…
           </div>
         ) : null}
       </div>
       <div className="ob-vm-caption">{props.agent.name}&apos;s computer</div>
       {vmId ? (
-        <Link
-          href={`/computers/${vmId}`}
+        <button
+          type="button"
           className="ob-btn primary"
-          style={{ display: 'block', textAlign: 'center', marginBottom: 12, textDecoration: 'none' }}
+          style={{ display: 'block', width: '100%', marginBottom: 12 }}
+          onClick={() => props.onOpenComputer?.()}
         >
           Open computer
-        </Link>
+        </button>
       ) : null}
       <div className="ob-routines">
         {props.routines.length ? (
