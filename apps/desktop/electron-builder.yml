@@ -112,4 +112,14 @@ linux:
       arch:
         - x64
 
+# GitHub Releases auto-update (electron-updater). Publish with electron-builder
+# --publish always|onTag so latest.yml / blockmap upload with the Setup.exe.
+# Manual releases must also attach latest.yml (and .blockmap) from release/.
+publish:
+  provider: github
+  owner: pauliscoool
+  repo: openbot
+  private: false
+  releaseType: release
+
 compression: store

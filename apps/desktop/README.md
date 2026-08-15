@@ -62,6 +62,37 @@ User data (Postgres data dir, logs, secrets) lives under:
 
 On macOS the app adds a **menu bar extra** (tray) with Show / Quit, plus a standard application menu (Hide, Quit ⌘Q). Closing the window hides to the Dock/tray; the engine keeps running until Quit.
 
+## Auto-updates (GitHub Releases)
+
+Installed builds check [pauliscoool/openbot](https://github.com/pauliscoool/openbot/releases) on startup and every few hours via `electron-updater`.
+
+| Step | Behavior |
+|------|----------|
+| Check | Main process queries GitHub Releases for a newer version than the installed app |
+| Download | Auto-downloads when an update is found (or when the user chooses **Download update**) |
+| UI | Blue cloud↑ badge next to the profile row + **Download update** in the profile menu |
+| Install | **Update ready** modal → **Restart to update** stops the engine and runs `quitAndInstall` |
+
+### Publishing a release that clients can install
+
+1. Bump `apps/desktop/package.json` `version` (must be **greater** than what users already have).
+2. Build: `pnpm dist:win` (and mac/linux as needed).
+3. Publish artifacts **and** updater metadata from `release/`:
+   - Windows: `OpenBot-Setup-{version}.exe`, `latest.yml`, `OpenBot-Setup-{version}.exe.blockmap`
+   - Prefer `electron-builder --publish always` (or `onTag`) so GitHub gets `latest.yml` automatically.
+4. Users on **0.1.0** (no updater) need **one manual install** of a build that includes this updater; later updates apply in-app.
+
+### Dev / unpackaged limitations
+
+Auto-update does **not** run against an unpackaged `electron .` / `pnpm desktop:dev` session (no `app-update.yml` / install path). To preview the badge + modal:
+
+```bash
+# Windows PowerShell
+$env:OPENBOT_FAKE_UPDATE='1'; pnpm desktop:dev
+```
+
+Fake mode sets status to **ready** with version `0.99.0`. **Restart to update** is a no-op (does not relaunch).
+
 ## Linux
 
 ### Build steps

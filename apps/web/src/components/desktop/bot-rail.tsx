@@ -1,6 +1,7 @@
 'use client';
 
 import { Blob, parseBlobAvatar, type BlobStatus } from '@openbot/ui';
+import type { OpenBotUpdateStatus } from '@/lib/desktop-update';
 import { ProfileMenu } from './profile-menu';
 import {
   IconChevronLeft,
@@ -72,6 +73,8 @@ export function BotRail(props: {
   onAbout: () => void;
   onHelp: () => void;
   onLogout: () => void;
+  updateStatus?: OpenBotUpdateStatus;
+  onDownloadUpdate?: () => void;
 }) {
   const filtered = props.agents.filter((a) => a.name.toLowerCase().includes(props.query.toLowerCase()));
   const latestByAgent = new Map<string, TaskRow>();
@@ -84,11 +87,13 @@ export function BotRail(props: {
       me={props.me}
       open={props.profileOpen}
       collapsed={props.collapsed}
+      updateStatus={props.updateStatus}
       onToggle={props.onToggleProfile}
       onSettings={props.onSettings}
       onAbout={props.onAbout}
       onHelp={props.onHelp}
       onLogout={props.onLogout}
+      onDownloadUpdate={props.onDownloadUpdate}
     />
   );
 

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { allocateDesktopPorts, desktopEnv } from './env';
+import { setupAutoUpdates } from './updater';
 
 let runtime: ChildProcess | undefined;
 let mainWindow: BrowserWindow | undefined;
@@ -343,6 +344,16 @@ async function boot() {
     splash = undefined;
     mainWindow.show();
     mainWindow.focus();
+    setupAutoUpdates({
+      getMainWindow: () => mainWindow,
+      onBeforeInstall: async () => {
+        allowQuit = true;
+        shuttingDown = true;
+        tray?.destroy();
+        tray = undefined;
+        await stopRuntime();
+      },
+    });
   } catch (err) {
     splash?.close();
     const message = err instanceof Error ? err.message : String(err);
