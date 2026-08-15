@@ -4,13 +4,18 @@ import { decryptSecret, encryptSecret, getDb, secrets } from '@openbot/database'
 import {
   BUILTIN_PROVIDERS,
   builtinProvider,
+  CURATED_LOCAL_MODELS,
+  DEFAULT_LOCAL_MODEL,
   isBuiltinProviderId,
+  isLocalProviderId,
+  OLLAMA_OPENAI_BASE_URL,
   providerSecretName,
   type CustomProviderConfig,
   type ProviderModel,
   type StoredProviderSecret,
 } from '@openbot/model-providers';
 import { createId, ErrorCode, OpenBotError } from '@openbot/shared';
+import { listOllamaTags, probeOllama } from './ollama.js';
 
 function kek(): string {
   return getConfig().OPENBOT_SECRET_KEY;
@@ -69,12 +74,19 @@ export type ProviderListItem = {
   models: ProviderModel[];
   /** Masked hint only — never the full key. */
   keyHint?: string | null;
+  requiresApiKey?: boolean;
+  defaultModel?: string | null;
 };
 
 function maskKey(key: string | undefined): string | null {
   if (!key) return null;
+  if (key === 'local') return 'local';
   if (key.length <= 8) return '••••';
   return `${key.slice(0, 3)}…${key.slice(-4)}`;
+}
+
+function curatedAsProviderModels(): ProviderModel[] {
+  return CURATED_LOCAL_MODELS.map((m) => ({ id: m.id, name: m.name }));
 }
 
 export async function listProviders(orgId: string): Promise<{
@@ -84,8 +96,40 @@ export async function listProviders(orgId: string): Promise<{
 }> {
   const cfg = getConfig();
   const items: ProviderListItem[] = [];
+  const ollama = await probeOllama();
+  let installed: { id: string; name: string }[] = [];
+  if (ollama.running) {
+    try {
+      installed = await listOllamaTags(ollama.baseUrl);
+    } catch {
+      installed = [];
+    }
+  }
 
   for (const def of BUILTIN_PROVIDERS.filter((p) => p.id !== 'mock')) {
+    if (def.id === 'local') {
+      const stored = await readSecret(orgId, providerSecretName('local'));
+      const selected = stored?.defaultModel || null;
+      const modelsFromInstall = installed.length
+        ? installed.map((m) => ({ id: m.id, name: m.name }))
+        : curatedAsProviderModels();
+      const models = mergeModels(modelsFromInstall, stored?.models ?? [], curatedAsProviderModels());
+      // Connected when user enabled local OR Ollama is up with at least one model.
+      const configured = Boolean(stored) || (ollama.running && installed.length > 0);
+      items.push({
+        id: 'local',
+        name: def.name,
+        kind: 'builtin',
+        configured,
+        baseUrl: stored?.baseUrl || def.baseUrl || OLLAMA_OPENAI_BASE_URL,
+        models,
+        keyHint: configured ? 'Ollama' : null,
+        requiresApiKey: false,
+        defaultModel: selected || (installed[0]?.id ?? DEFAULT_LOCAL_MODEL),
+      });
+      continue;
+    }
+
     const stored = await readSecret(orgId, providerSecretName(def.id));
     const envKey =
       def.id === 'openai'
@@ -104,6 +148,7 @@ export async function listProviders(orgId: string): Promise<{
       baseUrl: def.baseUrl,
       models: def.models,
       keyHint: maskKey(apiKey || undefined),
+      requiresApiKey: def.requiresApiKey !== false,
     });
   }
 
@@ -129,6 +174,7 @@ export async function listProviders(orgId: string): Promise<{
       baseUrl: stored.baseUrl,
       models: stored.models ?? [],
       keyHint: maskKey(stored.apiKey),
+      requiresApiKey: true,
     });
   }
 
@@ -139,6 +185,17 @@ export async function listProviders(orgId: string): Promise<{
   };
 }
 
+function mergeModels(...lists: ProviderModel[][]): ProviderModel[] {
+  const map = new Map<string, ProviderModel>();
+  for (const list of lists) {
+    for (const m of list) {
+      if (!m.id) continue;
+      if (!map.has(m.id)) map.set(m.id, m);
+    }
+  }
+  return [...map.values()];
+}
+
 export async function upsertBuiltinProvider(
   orgId: string,
   providerId: string,
@@ -146,6 +203,9 @@ export async function upsertBuiltinProvider(
 ): Promise<ProviderListItem> {
   if (!isBuiltinProviderId(providerId) || providerId === 'mock') {
     throw new OpenBotError(ErrorCode.VALIDATION_ERROR, 'Unknown provider');
+  }
+  if (providerId === 'local') {
+    throw new OpenBotError(ErrorCode.VALIDATION_ERROR, 'Use PUT /api/v1/providers/local to enable Local');
   }
   const def = builtinProvider(providerId)!;
   const trimmed = apiKey.trim();
@@ -163,6 +223,55 @@ export async function upsertBuiltinProvider(
     baseUrl: def.baseUrl,
     models: def.models,
     keyHint: maskKey(trimmed),
+    requiresApiKey: true,
+  };
+}
+
+/** Enable Local (Ollama) without an API key; optionally set default model. */
+export async function enableLocalProvider(
+  orgId: string,
+  input: { defaultModel?: string; baseUrl?: string } = {},
+): Promise<ProviderListItem> {
+  const def = builtinProvider('local')!;
+  const modelId = (input.defaultModel || DEFAULT_LOCAL_MODEL).trim();
+  const baseUrl = (input.baseUrl || OLLAMA_OPENAI_BASE_URL).trim();
+  const curated = CURATED_LOCAL_MODELS.find((m) => m.id === modelId);
+  const models: ProviderModel[] = mergeModels(curatedAsProviderModels(), [
+    { id: modelId, name: curated?.name ?? modelId },
+  ]);
+
+  await writeSecret(orgId, providerSecretName('local'), {
+    kind: 'builtin',
+    providerId: 'local',
+    apiKey: 'local',
+    baseUrl,
+    models,
+    defaultModel: modelId,
+  });
+
+  return {
+    id: 'local',
+    name: def.name,
+    kind: 'builtin',
+    configured: true,
+    baseUrl,
+    models,
+    keyHint: 'Ollama',
+    requiresApiKey: false,
+    defaultModel: modelId,
+  };
+}
+
+export async function getLocalProviderState(orgId: string): Promise<{
+  configured: boolean;
+  defaultModel: string | null;
+  baseUrl: string;
+}> {
+  const stored = await readSecret(orgId, providerSecretName('local'));
+  return {
+    configured: Boolean(stored),
+    defaultModel: stored?.defaultModel ?? null,
+    baseUrl: stored?.baseUrl || OLLAMA_OPENAI_BASE_URL,
   };
 }
 
@@ -206,6 +315,7 @@ export async function upsertCustomProvider(
     baseUrl,
     models,
     keyHint: maskKey(apiKey),
+    requiresApiKey: true,
   };
 }
 
@@ -248,28 +358,39 @@ export async function resolveProviderCredentials(
   providerId: string,
 ): Promise<ResolvedCredentials | null> {
   const cfg = getConfig();
-  const stored = await readSecret(orgId, providerSecretName(providerId));
-  if (stored?.apiKey) {
+  const id = providerId === 'ollama' ? 'local' : providerId;
+
+  if (isLocalProviderId(id)) {
+    const stored = await readSecret(orgId, providerSecretName('local'));
     return {
-      providerId,
-      apiKey: stored.apiKey,
-      baseUrl: stored.baseUrl ?? builtinProvider(providerId)?.baseUrl,
+      providerId: 'local',
+      apiKey: stored?.apiKey || 'local',
+      baseUrl: stored?.baseUrl || OLLAMA_OPENAI_BASE_URL,
     };
   }
-  if (providerId === 'openai' && cfg.OPENAI_API_KEY) {
+
+  const stored = await readSecret(orgId, providerSecretName(id));
+  if (stored?.apiKey) {
+    return {
+      providerId: id,
+      apiKey: stored.apiKey,
+      baseUrl: stored.baseUrl ?? builtinProvider(id)?.baseUrl,
+    };
+  }
+  if (id === 'openai' && cfg.OPENAI_API_KEY) {
     return { providerId, apiKey: cfg.OPENAI_API_KEY, baseUrl: builtinProvider('openai')?.baseUrl };
   }
-  if (providerId === 'anthropic' && cfg.ANTHROPIC_API_KEY) {
+  if (id === 'anthropic' && cfg.ANTHROPIC_API_KEY) {
     return { providerId, apiKey: cfg.ANTHROPIC_API_KEY };
   }
-  if (providerId === 'xai' && cfg.XAI_API_KEY) {
+  if (id === 'xai' && cfg.XAI_API_KEY) {
     return { providerId, apiKey: cfg.XAI_API_KEY, baseUrl: builtinProvider('xai')?.baseUrl };
   }
-  if (providerId === 'openai-compatible' && (cfg.OPENAI_COMPATIBLE_API_KEY || cfg.OPENAI_COMPATIBLE_BASE_URL)) {
+  if (id === 'openai-compatible' && (cfg.OPENAI_COMPATIBLE_API_KEY || cfg.OPENAI_COMPATIBLE_BASE_URL)) {
     return {
       providerId: 'openai-compatible',
       apiKey: cfg.OPENAI_COMPATIBLE_API_KEY || 'local',
-      baseUrl: cfg.OPENAI_COMPATIBLE_BASE_URL || 'http://localhost:11434/v1',
+      baseUrl: cfg.OPENAI_COMPATIBLE_BASE_URL || OLLAMA_OPENAI_BASE_URL,
     };
   }
   return null;

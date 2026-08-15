@@ -38,11 +38,20 @@ import { createAndEnqueueTask } from './enqueue-task.js';
 import { computeNextRunAt, normalizeTriggers, runRoutineNow, startRoutineTicker } from './routines.js';
 import {
   deleteProvider,
+  enableLocalProvider,
+  getLocalProviderState,
   listProviders,
   listSelectableModels,
   upsertBuiltinProvider,
   upsertCustomProvider,
 } from './providers.js';
+import { listOllamaTags, probeOllama, pullOllamaModel } from './ollama.js';
+import {
+  CURATED_LOCAL_MODELS,
+  DEFAULT_LOCAL_MODEL,
+  OLLAMA_DOCS_URL,
+  OLLAMA_DOWNLOAD_URL,
+} from '@openbot/model-providers';
 
 const DEFAULT_BOT_AVATAR = JSON.stringify({ kind: 'blob', shape: 'cloud', eyes: 'dashes' });
 const DEFAULT_BOT_ACCENT = '#8B5CF6';
@@ -286,6 +295,109 @@ export async function startApi(options: StartApiOptions = {}) {
     }
   });
 
+  app.get('/api/v1/providers/local/status', async (req, reply) => {
+    try {
+      await requireSession(auth, req);
+      const status = await probeOllama();
+      return {
+        ...status,
+        downloadUrl: OLLAMA_DOWNLOAD_URL,
+        docsUrl: OLLAMA_DOCS_URL,
+        defaultModel: DEFAULT_LOCAL_MODEL,
+      };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.get('/api/v1/providers/local/models', async (req, reply) => {
+    try {
+      const s = await requireSession(auth, req);
+      const status = await probeOllama();
+      const localState = await getLocalProviderState(s.organizationId);
+      let installed: { id: string; name: string; size?: number; modifiedAt?: string }[] = [];
+      if (status.running) {
+        try {
+          installed = await listOllamaTags(status.baseUrl);
+        } catch {
+          installed = [];
+        }
+      }
+      return {
+        status: {
+          ...status,
+          downloadUrl: OLLAMA_DOWNLOAD_URL,
+          docsUrl: OLLAMA_DOCS_URL,
+        },
+        curated: CURATED_LOCAL_MODELS,
+        installed,
+        selectedModel: localState.defaultModel,
+        configured: localState.configured,
+        defaultModel: DEFAULT_LOCAL_MODEL,
+      };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.put('/api/v1/providers/local', async (req, reply) => {
+    try {
+      const s = await requireSession(auth, req);
+      const body = (req.body ?? {}) as { defaultModel?: string; baseUrl?: string; model?: string };
+      const provider = await enableLocalProvider(s.organizationId, {
+        defaultModel: body.defaultModel || body.model || DEFAULT_LOCAL_MODEL,
+        baseUrl: body.baseUrl,
+      });
+      return { provider };
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.post('/api/v1/providers/local/pull', async (req, reply) => {
+    try {
+      await requireSession(auth, req);
+      const body = (req.body ?? {}) as { model?: string };
+      const model = String(body.model ?? '').trim();
+      if (!model) throw new OpenBotError(ErrorCode.VALIDATION_ERROR, 'model is required');
+
+      const status = await probeOllama();
+      if (!status.running) {
+        throw new OpenBotError(
+          ErrorCode.VALIDATION_ERROR,
+          'Ollama is not running. Install from ollama.com/download and start Ollama, then try again.',
+        );
+      }
+
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+      });
+
+      const send = (payload: Record<string, unknown>) => {
+        reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
+      };
+
+      try {
+        for await (const evt of pullOllamaModel(model, status.baseUrl, req.raw.signal)) {
+          send(evt);
+          if (evt.done || evt.error) break;
+        }
+      } catch (err) {
+        send({
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Pull failed',
+          done: true,
+        });
+      }
+      reply.raw.end();
+      return reply;
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
   app.put('/api/v1/providers/custom', async (req, reply) => {
     try {
       const s = await requireSession(auth, req);
@@ -313,6 +425,14 @@ export async function startApi(options: StartApiOptions = {}) {
     try {
       const s = await requireSession(auth, req);
       const id = (req.params as { id: string }).id;
+      if (id === 'local' || id === 'ollama') {
+        const body = (req.body ?? {}) as { defaultModel?: string; model?: string; baseUrl?: string };
+        const provider = await enableLocalProvider(s.organizationId, {
+          defaultModel: body.defaultModel || body.model || DEFAULT_LOCAL_MODEL,
+          baseUrl: body.baseUrl,
+        });
+        return { provider };
+      }
       const body = req.body as { apiKey?: string; name?: string; baseUrl?: string; models?: { id: string; name: string }[] };
       if (id.startsWith('custom.')) {
         const provider = await upsertCustomProvider(s.organizationId, {
@@ -460,11 +580,16 @@ export async function startApi(options: StartApiOptions = {}) {
       const versionId = createId('ver');
       const providerStatus = await listProviders(s.organizationId);
       const firstConfigured = providerStatus.providers.find((p) => p.configured);
+      const localConfigured = providerStatus.providers.find((p) => p.id === 'local' && p.configured);
+      const pick = localConfigured ?? firstConfigured;
       const defaultProvider = String(
-        body.modelProvider ?? firstConfigured?.id ?? cfg.OPENBOT_MODEL_PROVIDER,
+        body.modelProvider ?? pick?.id ?? cfg.OPENBOT_MODEL_PROVIDER,
       );
       const defaultModel = String(
-        body.model ?? firstConfigured?.models[0]?.id ?? cfg.OPENBOT_MODEL,
+        body.model ??
+          (pick && 'defaultModel' in pick && pick.defaultModel ? pick.defaultModel : undefined) ??
+          pick?.models[0]?.id ??
+          cfg.OPENBOT_MODEL,
       );
       const snapshot = {
         name: String(body.name ?? 'New Bot'),

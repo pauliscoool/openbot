@@ -155,10 +155,24 @@ async function openaiCompatibleChat(
     },
     body: JSON.stringify(body),
     signal,
+  }).catch((err: unknown) => {
+    const localHint =
+      baseUrl.includes('11434') || baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1')
+        ? ' Ollama does not appear to be running at 127.0.0.1:11434. Install from ollama.com/download and start Ollama.'
+        : '';
+    throw new OpenBotError(
+      ErrorCode.MODEL_ERROR,
+      `${err instanceof Error ? err.message : 'fetch failed'}.${localHint}`,
+    );
   });
   if (!res.ok) {
-    throw new OpenBotError(ErrorCode.MODEL_ERROR, `Provider HTTP ${res.status}`, {
-      body: await res.text(),
+    const errBody = await res.text();
+    const localHint =
+      baseUrl.includes('11434') || baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1')
+        ? ' Is Ollama running? Open the Ollama app or run `ollama serve`, then retry.'
+        : '';
+    throw new OpenBotError(ErrorCode.MODEL_ERROR, `Provider HTTP ${res.status}.${localHint}`, {
+      body: errBody,
     });
   }
   const json = (await res.json()) as {
@@ -304,10 +318,10 @@ export function createModelProviderFromCredentials(creds: ModelProviderCredentia
   if (id === 'openrouter') {
     return new OpenAICompatibleProvider('openrouter', creds.baseUrl || 'https://openrouter.ai/api/v1', key);
   }
-  if (id.startsWith('custom.') || id === 'openai-compatible' || id === 'local') {
+  if (id.startsWith('custom.') || id === 'openai-compatible' || id === 'local' || id === 'ollama') {
     return new OpenAICompatibleProvider(
-      id,
-      creds.baseUrl || 'http://localhost:11434/v1',
+      id === 'ollama' ? 'local' : id,
+      creds.baseUrl || 'http://127.0.0.1:11434/v1',
       key || 'local',
     );
   }
@@ -341,7 +355,7 @@ export function createModelProvider(
     case 'local':
       return new OpenAICompatibleProvider(
         'local',
-        cfg.OPENAI_COMPATIBLE_BASE_URL || 'http://localhost:11434/v1',
+        cfg.OPENAI_COMPATIBLE_BASE_URL || 'http://127.0.0.1:11434/v1',
         cfg.OPENAI_COMPATIBLE_API_KEY || 'local',
       );
     default:
@@ -362,3 +376,14 @@ export type {
   ProviderModel,
   StoredProviderSecret,
 } from './catalog.js';
+export {
+  CURATED_LOCAL_MODELS,
+  DEFAULT_LOCAL_MODEL,
+  OLLAMA_BASE_URL,
+  OLLAMA_DOCS_URL,
+  OLLAMA_DOWNLOAD_URL,
+  OLLAMA_OPENAI_BASE_URL,
+  curatedLocalModel,
+  isLocalProviderId,
+} from './local-catalog.js';
+export type { CuratedLocalModel, LocalModelTier } from './local-catalog.js';

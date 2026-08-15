@@ -57,7 +57,7 @@ const envSchema = z.object({
   OPENBOT_FEATURE_MCP: boolish.default(false),
   OPENBOT_FEATURE_SCHEDULER: boolish.default(false),
   OPENBOT_FEATURE_REMOTE_DESKTOP: boolish.default(false),
-  OPENBOT_FEATURE_LOCAL_MODELS: boolish.default(false),
+  OPENBOT_FEATURE_LOCAL_MODELS: boolish.default(true),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

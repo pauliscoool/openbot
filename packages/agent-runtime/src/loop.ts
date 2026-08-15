@@ -23,6 +23,7 @@ import { LoopDetector, backoffMs, classifyFailure, hashPayload, RETRYABLE } from
 import { verifyCriteria } from './verification.js';
 import { acquireLease, releaseLease } from './lease.js';
 import { resolveAgentModelProvider } from './resolve-model.js';
+import { buildLocalSystemPrompt, isLocalModelProvider } from './local-prompt.js';
 
 export async function transition(taskId: string, to: TaskStatus, extra: Partial<typeof tasks.$inferInsert> = {}) {
   const db = getDb();
@@ -167,13 +168,27 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
 
     if (task.planFirst && task.status === 'CREATED') {
       await transition(taskId, 'PLANNING');
+      const local = isLocalModelProvider(agent.modelProvider);
       const planRes = await models.generate(
         {
           model: agent.model,
           jsonSchema: { type: 'object' },
           messages: assembleMessages({
-            system: 'You are OpenBot planning a task. Return JSON matching the plan schema.',
-            agent: agent.systemInstructions,
+            system: local
+              ? buildLocalSystemPrompt(
+                  {
+                    name: agent.name,
+                    title: agent.title,
+                    description: agent.description,
+                    personality: agent.personality,
+                    systemInstructions: agent.systemInstructions,
+                    model: agent.model,
+                    modelProvider: agent.modelProvider,
+                  },
+                  'plan',
+                )
+              : 'You are OpenBot planning a task. Return JSON matching the plan schema.',
+            agent: local ? '' : agent.systemInstructions,
             objective: `PLAN_MODE\n${task.objective}`,
             recent: '',
             tools: '',
@@ -282,22 +297,35 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       const [summary] = await db.select().from(taskContextSummaries).where(eq(taskContextSummaries.taskId, taskId)).limit(1);
       const [planRow] = await db.select().from(taskPlans).where(eq(taskPlans.taskId, taskId)).limit(1);
 
+      const local = isLocalModelProvider(agent.modelProvider);
       const response = await models.generate(
         {
           model: agent.model,
           tools: modelTools,
           messages: assembleMessages(
             {
-              system: 'You are an OpenBot agent operating inside an isolated computer. Use tools to make progress. When finished, reply with a final summary and no tool calls.',
-              agent: `${agent.name}\n${agent.personality}\n${agent.systemInstructions}`,
+              system: local
+                ? buildLocalSystemPrompt({
+                    name: agent.name,
+                    title: agent.title,
+                    description: agent.description,
+                    personality: agent.personality,
+                    systemInstructions: agent.systemInstructions,
+                    model: agent.model,
+                    modelProvider: agent.modelProvider,
+                  })
+                : 'You are an OpenBot agent operating inside an isolated computer. Use tools to make progress. When finished, reply with a final summary and no tool calls.',
+              agent: local
+                ? ''
+                : `${agent.name}\n${agent.personality}\n${agent.systemInstructions}`,
               objective: task.objective,
               plan: planRow ? JSON.stringify(planRow.plan) : undefined,
               summary: summary?.summary,
               recent: extraMessages
-                .slice(-8)
-                .map((m) => `${m.role}: ${m.content.slice(0, 500)}`)
+                .slice(local ? -4 : -8)
+                .map((m) => `${m.role}: ${m.content.slice(0, local ? 350 : 500)}`)
                 .join('\n'),
-              tools: modelTools.map((t) => t.name).join(', '),
+              tools: modelTools.map((t) => `${t.name}: ${t.description}`).join('\n'),
               policy: [
                 `Permission profile: ${agent.permissionProfile}. Network: ${agent.networkPolicy}.`,
                 planRow

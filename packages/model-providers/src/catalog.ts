@@ -4,6 +4,7 @@ export type BuiltinProviderId =
   | 'deepseek'
   | 'xai'
   | 'openrouter'
+  | 'local'
   | 'mock';
 
 export type ProviderModel = { id: string; name: string };
@@ -13,10 +14,35 @@ export type BuiltinProviderDef = {
   name: string;
   baseUrl?: string;
   models: ProviderModel[];
+  /** No API key required (Ollama / local OpenAI-compatible). */
+  requiresApiKey?: boolean;
 };
 
 /** Curated defaults shown in Settings + composer model picker. */
 export const BUILTIN_PROVIDERS: BuiltinProviderDef[] = [
+  {
+    id: 'local',
+    name: 'Local (Ollama)',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    requiresApiKey: false,
+    models: [
+      { id: 'llama3.2:3b', name: 'Llama 3.2 3B' },
+      { id: 'llama3.1:8b', name: 'Llama 3.1 8B' },
+      { id: 'llama3.1:70b', name: 'Llama 3.1 70B' },
+      { id: 'gemma3:1b', name: 'Gemma 3 1B' },
+      { id: 'gemma3:4b', name: 'Gemma 3 4B' },
+      { id: 'gemma3:12b', name: 'Gemma 3 12B' },
+      { id: 'gemma3:27b', name: 'Gemma 3 27B' },
+      { id: 'gemma2:2b', name: 'Gemma 2 2B' },
+      { id: 'gemma2:9b', name: 'Gemma 2 9B' },
+      { id: 'gemma2:27b', name: 'Gemma 2 27B' },
+      { id: 'phi3:mini', name: 'Phi-3 Mini' },
+      { id: 'qwen2.5:3b', name: 'Qwen 2.5 3B' },
+      { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B' },
+      { id: 'qwen2.5:32b', name: 'Qwen 2.5 32B' },
+      { id: 'mistral:7b', name: 'Mistral 7B' },
+    ],
+  },
   {
     id: 'openai',
     name: 'OpenAI',
@@ -85,11 +111,14 @@ export type CustomProviderConfig = {
 export type StoredProviderSecret = {
   kind: 'builtin' | 'custom';
   providerId: string;
+  /** Placeholder `local` for Ollama; real key for cloud providers. */
   apiKey: string;
   /** Custom endpoint fields (kind === 'custom'). */
   name?: string;
   baseUrl?: string;
   models?: ProviderModel[];
+  /** Preferred model id when provider is local. */
+  defaultModel?: string;
 };
 
 export function providerSecretName(providerId: string): string {
