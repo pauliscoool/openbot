@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, Tray, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Tray, nativeImage, shell } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,15 +19,11 @@ function resourcesDir(): string {
 }
 
 function iconPath(): string {
-  const packaged = join(process.resourcesPath, 'build', 'icon.png');
-  const asarBuild = join(app.getAppPath(), 'build', 'icon.png');
-  const dev = join(app.getAppPath(), 'build', 'icon.png');
-  // Packaged: electron-builder may put icon next to resources or under buildResources copy
   const candidates = [
-    packaged,
     join(process.resourcesPath, 'icon.png'),
-    asarBuild,
-    dev,
+    join(process.resourcesPath, 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon.png'),
+    join(app.getAppPath(), 'build', 'icon-16.png'),
     join(app.getAppPath(), '..', 'build', 'icon.png'),
   ];
   for (const p of candidates) {
@@ -242,22 +238,25 @@ function createTray(): Tray {
   const image = trayImage();
   const t = new Tray(image);
   t.setToolTip('OpenBot');
-  t.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: 'Show OpenBot',
-        click: () => showMainWindow(),
-      },
-      { type: 'separator' },
-      {
-        label: 'Quit',
-        click: () => {
-          allowQuit = true;
-          app.quit();
+  const rebuildMenu = () => {
+    t.setContextMenu(
+      Menu.buildFromTemplate([
+        {
+          label: 'Show OpenBot',
+          click: () => showMainWindow(),
         },
-      },
-    ]),
-  );
+        { type: 'separator' },
+        {
+          label: 'Quit',
+          click: () => {
+            allowQuit = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+  };
+  rebuildMenu();
   // Windows: single click / double-click both restore (notification area)
   t.on('click', () => showMainWindow());
   t.on('double-click', () => showMainWindow());
@@ -295,6 +294,8 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Embedded computer browser (<webview>) on the Computers workspace page
+      webviewTag: true,
       // Keep timers / fetch / VM polling alive when minimized or unfocused
       backgroundThrottling: false,
     },
@@ -304,15 +305,30 @@ function createMainWindow(): BrowserWindow {
     return { action: 'deny' };
   });
 
-  // Close → hide to tray when available; without a tray, let the window close and quit.
+  // Close → hide to tray. Engine, tasks, and computer sessions keep running.
+  // Only Quit from the tray (allowQuit) or a failed boot tears down the runtime.
   win.on('close', (event) => {
     if (allowQuit || shuttingDown) return;
+    // Windows/macOS: always prefer tray-hide when a tray exists.
+    // If tray creation failed earlier, try once more before allowing quit.
+    if (!tray) {
+      try {
+        tray = createTray();
+      } catch (err) {
+        console.warn('[openbot-desktop] tray unavailable on close', err);
+      }
+    }
     if (!tray) return;
     event.preventDefault();
     win.hide();
+    tray.setToolTip('OpenBot — running in background');
   });
 
-  // Explicitly no-op on blur/minimize — do not stop the engine
+  win.on('show', () => {
+    tray?.setToolTip('OpenBot');
+  });
+
+  // Explicitly no-op on blur/minimize — do not stop the engine or computer sessions
   win.on('blur', () => undefined);
   win.on('minimize', () => undefined);
 
@@ -327,6 +343,14 @@ async function boot() {
     // Some Linux sessions lack a StatusNotifier/tray host — keep running without one.
     console.warn('[openbot-desktop] system tray unavailable', err);
     tray = undefined;
+    // On Windows, a missing tray would kill tasks on window close — retry with fallback.
+    if (process.platform === 'win32') {
+      try {
+        tray = createTray();
+      } catch (err2) {
+        console.warn('[openbot-desktop] Windows tray retry failed', err2);
+      }
+    }
   }
   splash = createSplash();
   const userData = app.getPath('userData');
@@ -385,6 +409,12 @@ app.setPath('userData', join(app.getPath('appData'), 'OpenBot'));
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.openbot.app');
 }
+
+ipcMain.on('openbot:open-external', (_event, url: unknown) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    void shell.openExternal(url);
+  }
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

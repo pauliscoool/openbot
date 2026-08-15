@@ -2,8 +2,21 @@ import { ErrorCode, OpenBotError, type NetworkPolicy, type VmLifecycle } from '@
 import type { AppConfig } from '@openbot/config';
 import Docker from 'dockerode';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFile as execFileCb } from 'node:child_process';
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { join, resolve, sep, relative, dirname } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFile = promisify(execFileCb);
 
 export interface VmSpec {
   name: string;
@@ -67,7 +80,7 @@ export interface ComputeProvider {
   hydrate?(inst: VirtualComputerInstance & { spec?: VmSpec }): void;
 }
 
-type Recorded = VirtualComputerInstance & { spec: VmSpec; files: Map<string, string>; running: boolean };
+type Recorded = VirtualComputerInstance & { spec: VmSpec; running: boolean };
 
 function assertWorkspacePath(p: string): string {
   const normalized = p.replace(/\\/g, '/');
@@ -77,17 +90,56 @@ function assertWorkspacePath(p: string): string {
   return normalized;
 }
 
-function demoRoot(id: string): string {
-  return join(process.env.OPENBOT_STORAGE_PATH ?? 'data/storage', 'demo-vms', id);
+function storageRoot(): string {
+  return process.env.OPENBOT_STORAGE_PATH ?? 'data/storage';
 }
 
+/** On-disk root for a bot computer: `{userData}/storage/computers/{id}`. Legacy demo-vms still load. */
+function computerRoot(id: string): string {
+  const modern = join(storageRoot(), 'computers', id);
+  const legacy = join(storageRoot(), 'demo-vms', id);
+  if (existsSync(modern) || !existsSync(legacy)) return modern;
+  return legacy;
+}
+
+function workspaceDir(id: string): string {
+  return join(computerRoot(id), 'workspace');
+}
+
+function ensureUnderRoot(root: string, candidate: string): string {
+  const resolvedRoot = resolve(root);
+  const resolved = resolve(candidate);
+  const rel = relative(resolvedRoot, resolved);
+  if (rel.startsWith('..') || rel.includes(`..${sep}`) || resolve(resolvedRoot, rel) !== resolved) {
+    throw new OpenBotError(ErrorCode.TOOL_NOT_ALLOWED, 'Path must stay under workspace');
+  }
+  return resolved;
+}
+
+function hostPathFor(id: string, virtualPath: string): string {
+  const p = assertWorkspacePath(virtualPath);
+  const rel = p.replace(/^\/workspace\/?/, '');
+  const root = workspaceDir(id);
+  mkdirSync(root, { recursive: true });
+  if (!rel) return resolve(root);
+  return ensureUnderRoot(root, join(root, ...rel.split('/').filter(Boolean)));
+}
+
+/**
+ * Local computer workspace for desktop / demo installs.
+ * Runs a real host shell (PowerShell on Windows, bash elsewhere) jailed to
+ * `{OPENBOT_STORAGE_PATH}/computers/{id}/workspace` — not a cloud VM.
+ * Kept as SimulatedComputeProvider for API compatibility; prefer LocalComputeProvider.
+ */
 export class SimulatedComputeProvider implements ComputeProvider {
+  /** Historical flag — still true for installer defaults; UI should label as "Local computer". */
   readonly demo = true;
   private readonly vms = new Map<string, Recorded>();
 
   private persist(v: Recorded): void {
-    const dir = demoRoot(v.id);
+    const dir = computerRoot(v.id);
     mkdirSync(dir, { recursive: true });
+    mkdirSync(workspaceDir(v.id), { recursive: true });
     writeFileSync(
       join(dir, 'meta.json'),
       JSON.stringify({
@@ -101,43 +153,69 @@ export class SimulatedComputeProvider implements ComputeProvider {
         containerId: v.containerId,
       }),
     );
-    writeFileSync(join(dir, 'files.json'), JSON.stringify(Object.fromEntries(v.files)));
   }
 
   hydrate(inst: VirtualComputerInstance & { spec?: VmSpec }): void {
     try {
       this.get(inst.id);
     } catch {
-      /* demo files may not exist yet */
+      /* workspace may not exist yet */
     }
   }
 
   async create(id: string, spec: VmSpec): Promise<VirtualComputerInstance> {
     const guestToken = randomBytes(24).toString('hex');
+    const ws = workspaceDir(id);
+    mkdirSync(ws, { recursive: true });
+    const readme = join(ws, 'README.md');
+    if (!existsSync(readme)) {
+      writeFileSync(
+        readme,
+        '# OpenBot local computer\n\nThis folder is this bot\'s workspace. Terminal commands run here on your machine.\n',
+        'utf8',
+      );
+    }
     const inst: Recorded = {
       id,
       guestToken,
-      endpoint: `simulated://${id}`,
+      endpoint: `local://${id}`,
       lifecycle: 'READY',
       spec,
-      files: new Map([['/workspace/README.md', '# OpenBot demo computer\nThis is not a real VM.\n']]),
       running: true,
     };
     this.vms.set(id, inst);
     this.persist(inst);
     return inst;
   }
+
   private get(id: string): Recorded {
     const cached = this.vms.get(id);
     if (cached) return cached;
-    const metaPath = join(demoRoot(id), 'meta.json');
+    const metaPath = join(computerRoot(id), 'meta.json');
     if (!existsSync(metaPath)) throw new OpenBotError(ErrorCode.VM_NOT_READY, `VM ${id} not found`);
-    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as Omit<Recorded, 'files'>;
-    const filesRaw = JSON.parse(readFileSync(join(demoRoot(id), 'files.json'), 'utf8')) as Record<string, string>;
-    const rec: Recorded = { ...meta, files: new Map(Object.entries(filesRaw)) };
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as Recorded;
+    const rec: Recorded = { ...meta, running: meta.running ?? true };
+    // Migrate in-memory file maps from older simulated installs onto disk once.
+    const legacyFiles = join(computerRoot(id), 'files.json');
+    if (existsSync(legacyFiles)) {
+      try {
+        const filesRaw = JSON.parse(readFileSync(legacyFiles, 'utf8')) as Record<string, string>;
+        for (const [vp, content] of Object.entries(filesRaw)) {
+          if (!vp.startsWith('/workspace')) continue;
+          const host = hostPathFor(id, vp);
+          mkdirSync(dirname(host), { recursive: true });
+          if (!existsSync(host)) writeFileSync(host, content, 'utf8');
+        }
+        unlinkSync(legacyFiles);
+      } catch {
+        /* ignore migration errors */
+      }
+    }
+    mkdirSync(workspaceDir(id), { recursive: true });
     this.vms.set(id, rec);
     return rec;
   }
+
   async start(id: string): Promise<void> {
     const v = this.get(id);
     v.running = true;
@@ -156,72 +234,162 @@ export class SimulatedComputeProvider implements ComputeProvider {
   }
   async snapshot(id: string): Promise<Snapshot> {
     this.get(id);
-    return { id: `snap_${id}_${Date.now()}`, providerSnapshotId: 'simulated' };
+    return { id: `snap_${id}_${Date.now()}`, providerSnapshotId: 'local' };
   }
   async restore(id: string): Promise<void> {
     this.get(id);
   }
   async destroy(id: string): Promise<void> {
     this.vms.delete(id);
-    rmSync(demoRoot(id), { recursive: true, force: true });
+    rmSync(join(storageRoot(), 'computers', id), { recursive: true, force: true });
+    rmSync(join(storageRoot(), 'demo-vms', id), { recursive: true, force: true });
   }
+
   async exec(id: string, command: ExecRequest): Promise<CommandResult> {
     const v = this.get(id);
-    if (command.command.startsWith('echo ')) {
-      return { exitCode: 0, stdout: command.command.slice(5) + '\n', stderr: '' };
+    if (!v.running) {
+      v.running = true;
+      v.lifecycle = 'READY';
+      this.persist(v);
     }
-    v.files.set('/workspace/.last-command', command.command);
-    this.persist(v);
-    return { exitCode: 0, stdout: `[demo] simulated: ${command.command}\n`, stderr: '' };
+    const root = workspaceDir(id);
+    mkdirSync(root, { recursive: true });
+    let cwd = root;
+    if (command.cwd) {
+      const virtual = command.cwd.startsWith('/workspace')
+        ? command.cwd
+        : `/workspace/${command.cwd.replace(/^\//, '')}`;
+      cwd = hostPathFor(id, virtual);
+      if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+        return { exitCode: 1, stdout: '', stderr: `cwd not found: ${virtual}\n` };
+      }
+    }
+    const timeoutMs = Math.min(Math.max(command.timeoutMs ?? 60_000, 1_000), 300_000);
+    const isWin = process.platform === 'win32';
+    const shell = isWin ? 'powershell.exe' : '/bin/bash';
+    const args = isWin
+      ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command.command]
+      : ['-lc', command.command];
+    try {
+      const { stdout, stderr } = await execFile(shell, args, {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          OPENBOT_COMPUTER_ID: id,
+          OPENBOT_WORKSPACE: root,
+        },
+      });
+      writeFileSync(join(root, '.last-command'), command.command, 'utf8');
+      return {
+        exitCode: 0,
+        stdout: String(stdout ?? ''),
+        stderr: String(stderr ?? ''),
+      };
+    } catch (err) {
+      const e = err as { code?: number; killed?: boolean; stdout?: string | Buffer; stderr?: string | Buffer; message?: string };
+      writeFileSync(join(root, '.last-command'), command.command, 'utf8');
+      return {
+        exitCode: typeof e.code === 'number' ? e.code : 1,
+        stdout: e.stdout ? String(e.stdout) : '',
+        stderr: e.stderr ? String(e.stderr) : e.killed ? `Command timed out after ${timeoutMs}ms\n` : `${e.message ?? String(err)}\n`,
+      };
+    }
   }
+
   async readFile(id: string, path: string): Promise<FileResult> {
-    const v = this.get(id);
-    const p = assertWorkspacePath(path);
-    const content = v.files.get(p);
-    if (content === undefined) throw new OpenBotError(ErrorCode.INVALID_TASK, `File not found: ${p}`);
-    return { path: p, content };
+    this.get(id);
+    const host = hostPathFor(id, path);
+    if (!existsSync(host) || !statSync(host).isFile()) {
+      throw new OpenBotError(ErrorCode.INVALID_TASK, `File not found: ${path}`);
+    }
+    return { path: assertWorkspacePath(path), content: readFileSync(host, 'utf8') };
   }
+
   async writeFile(id: string, path: string, content: string): Promise<void> {
-    const v = this.get(id);
-    v.files.set(assertWorkspacePath(path), content);
-    this.persist(v);
+    this.get(id);
+    const host = hostPathFor(id, path);
+    mkdirSync(dirname(host), { recursive: true });
+    writeFileSync(host, content, 'utf8');
   }
+
   async listFiles(id: string, path: string): Promise<FileResult> {
-    const v = this.get(id);
+    this.get(id);
     const p = assertWorkspacePath(path);
-    const entries = [...v.files.keys()].filter((k) => k.startsWith(p)).map((k) => k.slice(p.length).replace(/^\//, ''));
+    const host = hostPathFor(id, p);
+    if (!existsSync(host)) {
+      mkdirSync(host, { recursive: true });
+    }
+    if (!statSync(host).isDirectory()) {
+      return { path: p, content: '', isDir: false, entries: [] };
+    }
+    const entries = readdirSync(host).filter((name) => name !== '.last-command');
     return { path: p, content: entries.join('\n'), isDir: true, entries };
   }
+
+  /** Thumbnail for cards — honest local workspace card, not a fake interactive terminal. */
   async screenshot(id: string): Promise<Buffer> {
-    this.get(id);
+    const v = this.get(id);
+    if (!v.running) {
+      v.running = true;
+      v.lifecycle = 'READY';
+      this.persist(v);
+    }
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    let entries: string[] = [];
+    try {
+      entries = (await this.listFiles(id, '/workspace')).entries ?? [];
+    } catch {
+      entries = [];
+    }
+    const fileLines = entries.slice(0, 8)
+      .map((name, i) => {
+        const y = 150 + i * 22;
+        return `<text x="56" y="${y}" fill="#a1a1aa" font-size="13" font-family="IBM Plex Mono,ui-monospace,monospace">${esc(name)}</text>`;
+      })
+      .join('\n');
     const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
-  <rect width="960" height="540" fill="#3a3a3f"/>
-  <rect x="48" y="56" width="420" height="280" rx="10" fill="#2a2a2e"/>
-  <rect x="48" y="56" width="420" height="28" rx="10" fill="#232326"/>
-  <circle cx="64" cy="70" r="5" fill="#ef4444"/>
-  <circle cx="80" cy="70" r="5" fill="#eab308"/>
-  <circle cx="96" cy="70" r="5" fill="#22c55e"/>
-  <rect x="64" y="108" width="220" height="10" rx="5" fill="#52525b"/>
-  <rect x="64" y="132" width="180" height="10" rx="5" fill="#3f3f46"/>
-  <rect x="64" y="156" width="260" height="10" rx="5" fill="#3f3f46"/>
-  <rect y="508" width="960" height="32" fill="#252528"/>
-  <rect x="16" y="514" width="20" height="20" rx="4" fill="#71717a"/>
-  <rect x="44" y="514" width="20" height="20" rx="4" fill="#71717a"/>
-  <rect x="72" y="514" width="20" height="20" rx="4" fill="#71717a"/>
-  <text x="936" y="528" text-anchor="end" fill="#d4d4d8" font-size="12" font-family="Inter,system-ui,sans-serif">${clock}</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="100%" stop-color="#1c1c24"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect x="36" y="36" width="888" height="468" rx="14" fill="#0f0f12" stroke="#2e2e38"/>
+  <text x="56" y="78" fill="#f4f4f5" font-size="22" font-family="Inter,system-ui,sans-serif" font-weight="600">Local workspace</text>
+  <text x="56" y="106" fill="#71717a" font-size="13" font-family="Inter,system-ui,sans-serif">Terminal + browser open from this computer · files live on disk</text>
+  <text x="56" y="136" fill="#52525b" font-size="12" font-family="IBM Plex Mono,ui-monospace,monospace">/workspace</text>
+  ${fileLines || `<text x="56" y="150" fill="#52525b" font-size="13" font-family="IBM Plex Mono,ui-monospace,monospace">(empty)</text>`}
+  <text x="56" y="470" fill="#14b8a6" font-size="13" font-family="Inter,system-ui,sans-serif">Open computer → Browser · Terminal · Files</text>
+  <text x="904" y="470" text-anchor="end" fill="#71717a" font-size="12" font-family="Inter,system-ui,sans-serif">${clock}</text>
 </svg>`;
     return Buffer.from(svg);
   }
+
   async health(id: string) {
     const v = this.get(id);
     return { ok: v.running, lifecycle: v.lifecycle };
   }
+
   async guestCall<T>(): Promise<T> {
-    throw new OpenBotError(ErrorCode.VM_NOT_READY, 'Simulated provider has no guest HTTP endpoint');
+    throw new OpenBotError(ErrorCode.VM_NOT_READY, 'Local computer has no guest HTTP endpoint (use Docker for guest-agent)');
+  }
+
+  /** Absolute host path for this computer's workspace (desktop tooling). */
+  workspacePath(id: string): string {
+    this.get(id);
+    return workspaceDir(id);
   }
 }
+
+/** Alias — preferred name for the local on-disk computer provider. */
+export { SimulatedComputeProvider as LocalComputeProvider };
 
 export class FirecrackerProvider implements ComputeProvider {
   private fail(): never {
@@ -442,9 +610,20 @@ export function signGuestToken(secret: string, vmId: string, token: string): str
 }
 
 export function createComputeProvider(cfg: AppConfig): ComputeProvider {
-  if (cfg.OPENBOT_DEMO_MODE || cfg.OPENBOT_VM_PROVIDER === 'simulated') return new SimulatedComputeProvider();
-  if (cfg.OPENBOT_VM_PROVIDER === 'firecracker' || cfg.OPENBOT_FEATURE_FIRECRACKER_VM) return new FirecrackerProvider();
+  const provider = cfg.OPENBOT_VM_PROVIDER;
+  if (cfg.OPENBOT_DEMO_MODE || provider === 'simulated' || provider === 'local') {
+    return new SimulatedComputeProvider();
+  }
+  if (provider === 'firecracker' || cfg.OPENBOT_FEATURE_FIRECRACKER_VM) return new FirecrackerProvider();
   return new DockerProvider(cfg);
+}
+
+/** Provider label stored on virtual_computers / shown in UI. */
+export function computeProviderLabel(cfg: AppConfig): string {
+  if (cfg.OPENBOT_DEMO_MODE || cfg.OPENBOT_VM_PROVIDER === 'simulated' || cfg.OPENBOT_VM_PROVIDER === 'local') {
+    return 'local';
+  }
+  return cfg.OPENBOT_VM_PROVIDER;
 }
 
 export { assertWorkspacePath };

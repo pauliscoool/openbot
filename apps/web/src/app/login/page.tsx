@@ -38,9 +38,9 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-screen place-items-center bg-[#0a0a0a] px-4">
       <form onSubmit={onSubmit} className="w-full max-w-sm rounded-[20px] bg-[#161616] p-6">
-        <Blob shape={DEFAULT_BOT_AVATAR.shape} color={OPENBOT_BRAND_COLOR} eyes={DEFAULT_BOT_AVATAR.eyes} size="md" />
+        <Blob shape={DEFAULT_BOT_AVATAR.shape} color={OPENBOT_BRAND_COLOR} eyes={DEFAULT_BOT_AVATAR.eyes} size="md" animate={false} />
         <h1 className="mt-4 text-xl font-semibold">Sign in to OpenBot</h1>
-        <p className="mt-1 text-[13px] text-[#a3a3a3]">Email and password. GitHub is available when configured.</p>
+        <p className="mt-1 text-[13px] text-[#a3a3a3]">OpenBot — created by Paul Dimov</p>
         {error ? <p className="mt-3 text-[13px] text-[#ef4444]">{error}</p> : null}
         <label className="mt-5 block text-[12px] text-[#737373]">Email</label>
         <input className="mt-1 w-full rounded-full bg-[#222] px-4 py-2" value={email} onChange={(e) => setEmail(e.target.value)} />

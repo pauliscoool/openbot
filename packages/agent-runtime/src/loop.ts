@@ -66,6 +66,57 @@ async function checkpoint(taskId: string, kind: string, payload: Record<string, 
   });
 }
 
+/** Advance plan checklist statuses and broadcast for live todo UI. */
+async function advancePlanSteps(
+  taskId: string,
+  organizationId: string,
+  mode: 'start' | 'tool' | 'complete' | 'fail',
+) {
+  const db = getDb();
+  const [planRow] = await db.select().from(taskPlans).where(eq(taskPlans.taskId, taskId)).limit(1);
+  if (!planRow) return;
+  const parsed = TaskPlanSchema.safeParse(planRow.plan);
+  if (!parsed.success || !parsed.data.steps.length) return;
+  const steps = parsed.data.steps.map((s) => ({ ...s }));
+
+  if (mode === 'complete') {
+    for (const s of steps) {
+      if (s.status !== 'failed') s.status = 'done';
+      s.approved = true;
+    }
+  } else if (mode === 'fail') {
+    const running = steps.find((s) => s.status === 'running');
+    if (running) running.status = 'failed';
+  } else if (mode === 'start') {
+    for (const s of steps) {
+      s.status = 'pending';
+      s.approved = true;
+    }
+    steps[0]!.status = 'running';
+  } else {
+    // tool completed → mark current running done, next pending → running
+    const idx = steps.findIndex((s) => s.status === 'running');
+    if (idx >= 0) {
+      steps[idx]!.status = 'done';
+      if (idx + 1 < steps.length) steps[idx + 1]!.status = 'running';
+    } else {
+      const pending = steps.findIndex((s) => s.status === 'pending' || !s.status);
+      if (pending >= 0) steps[pending]!.status = 'running';
+    }
+  }
+
+  const next = { ...parsed.data, steps };
+  await db.update(taskPlans).set({ plan: next }).where(eq(taskPlans.id, planRow.id));
+  await publishEvent({
+    type: 'plan.updated',
+    organizationId,
+    taskId,
+    actor: 'runtime',
+    summary: mode === 'complete' ? 'Plan steps complete' : 'Plan step progress',
+    payload: next as unknown as Record<string, unknown>,
+  });
+}
+
 export interface RuntimeDeps {
   cfg?: AppConfig;
   models?: ModelProvider;
@@ -137,7 +188,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       organizationId: task.organizationId,
       agentId: agent.id,
       name: inst.id,
-      provider: cfg.OPENBOT_DEMO_MODE ? 'simulated' : cfg.OPENBOT_VM_PROVIDER,
+      provider: cfg.OPENBOT_DEMO_MODE || cfg.OPENBOT_VM_PROVIDER === 'simulated' ? 'local' : cfg.OPENBOT_VM_PROVIDER,
       persistence: agent.computerPersistence,
       lifecycle: inst.lifecycle,
       containerId: inst.containerId,
@@ -184,6 +235,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       );
       tokens += planRes.usage.inputTokens + planRes.usage.outputTokens;
       const parsed = TaskPlanSchema.parse(JSON.parse(planRes.text));
+      parsed.steps = parsed.steps.map((s) => ({ ...s, status: s.status ?? 'pending', approved: false }));
       await db.insert(taskPlans).values({
         id: createId('plan'),
         organizationId: task.organizationId,
@@ -198,7 +250,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
         taskId,
         agentId: agent.id,
         actor: 'runtime',
-        summary: 'Plan ready for approval',
+        summary: 'Plan ready — review steps before execution',
         payload: parsed as unknown as Record<string, unknown>,
       });
       await checkpoint(taskId, 'after_plan');
@@ -254,10 +306,12 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       if (appr.status === 'ALWAYS_ALLOW_TASK' && !alwaysAllow.includes(appr.toolName)) alwaysAllow.push(appr.toolName);
     } else if (task.status === 'AWAITING_APPROVAL' || task.status === 'CREATED') {
       await transition(taskId, 'EXECUTING', { startedAt: task.startedAt ?? new Date() });
+      await advancePlanSteps(taskId, task.organizationId, 'start');
     } else if (task.status === 'PAUSED' || task.status === 'WAITING_FOR_USER' || task.status === 'WAITING_FOR_AUTH') {
       await transition(taskId, 'EXECUTING');
     } else if (task.status === 'PLANNING') {
       await transition(taskId, 'EXECUTING', { startedAt: new Date() });
+      await advancePlanSteps(taskId, task.organizationId, 'start');
     }
 
     for (let i = task.iterations; i < task.iterationBudget; i++) {
@@ -392,7 +446,7 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
         const report = {
           summary: response.text,
           verification: result,
-          warnings: cfg.OPENBOT_DEMO_MODE ? ['Ran in demo mode — computer was simulated.'] : [],
+          warnings: cfg.OPENBOT_DEMO_MODE ? ['Ran with local computer workspace (not a cloud VM).'] : [],
         };
         await db.insert(usageRecords).values({
           id: createId('use'),
@@ -408,12 +462,14 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
           completedAt: new Date(),
           finalReport: report,
         });
+        await advancePlanSteps(taskId, task.organizationId, 'complete');
         await publishEvent({
           type: 'task.completed',
           organizationId: task.organizationId,
           taskId,
+          agentId: agent.id,
           actor: 'runtime',
-          summary: 'Task completed',
+          summary: response.text.slice(0, 2000) || 'Done.',
           payload: report,
           severity: 'SUCCESS',
         });
@@ -516,6 +572,11 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
           summary: observation.summary,
           payload: { tool: call.name, artifacts: observation.artifacts },
         });
+        if (observation.status === 'error') {
+          await advancePlanSteps(taskId, task.organizationId, 'fail');
+        } else {
+          await advancePlanSteps(taskId, task.organizationId, 'tool');
+        }
         extraMessages.push({
           role: 'assistant',
           content: response.text,
@@ -584,9 +645,10 @@ export async function runTask(taskId: string, deps: RuntimeDeps = {}): Promise<v
       type: 'task.failed',
       organizationId: task.organizationId,
       taskId,
+      agentId: agent.id,
       actor: 'runtime',
       summary: message,
-      payload: { class: cls },
+      payload: { class: cls, errorCode: err instanceof OpenBotError ? err.code : undefined },
       severity: 'ERROR',
     });
   } finally {

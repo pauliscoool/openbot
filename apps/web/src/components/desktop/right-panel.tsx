@@ -32,12 +32,13 @@ export function RightPanel(props: {
   onDeleteRoutine: () => void;
   onTestRun: () => void;
   onAddTrigger: () => void;
+  onOpenComputer?: () => void;
 }) {
-  if (props.collapsed || !props.agent) return null;
+  if (!props.agent) return null;
   const agent = props.agent;
 
   return (
-    <aside className="ob-right">
+    <aside className={`ob-right${props.collapsed ? ' is-collapsed' : ''}`} aria-hidden={props.collapsed}>
       {props.mode === 'routine' ? (
         <header className="ob-right-head edit ob-drag">
           <button type="button" className="ob-icon-btn ob-no-drag" onClick={() => props.onMode('computer')}>
@@ -64,7 +65,13 @@ export function RightPanel(props: {
         </header>
       )}
       {props.mode === 'computer' ? (
-        <ComputerPane agent={agent} routines={props.routines} onCreate={props.onCreateRoutine} onOpen={props.onOpenRoutine} />
+        <ComputerPane
+          agent={agent}
+          routines={props.routines}
+          onCreate={props.onCreateRoutine}
+          onOpen={props.onOpenRoutine}
+          onOpenComputer={props.onOpenComputer}
+        />
       ) : null}
       {props.mode === 'settings' ? (
         <SettingsPane agent={agent} onPatch={props.onPatchAgent} />
@@ -90,6 +97,7 @@ function ComputerPane(props: {
   routines: RoutineRow[];
   onCreate: () => void;
   onOpen: (id: string) => void;
+  onOpenComputer?: () => void;
 }) {
   const [tick, setTick] = useState(0);
   const [vmId, setVmId] = useState(props.agent.vmId);
@@ -101,14 +109,30 @@ function ComputerPane(props: {
     setLifecycle(null);
     setShotOk(false);
     let cancelled = false;
-    if (!props.agent.vmId) {
-      fetch(`/api/v1/agents/${props.agent.id}/computer`, { method: 'POST', credentials: 'include' })
-        .then((r) => r.json() as Promise<{ id?: string }>)
-        .then((d) => {
-          if (!cancelled && d.id) setVmId(d.id);
+    async function boot() {
+      let id = props.agent.vmId;
+      if (!id) {
+        const created = await fetch(`/api/v1/agents/${props.agent.id}/computer`, {
+          method: 'POST',
+          credentials: 'include',
         })
-        .catch(() => undefined);
+          .then((r) => r.json() as Promise<{ id?: string }>)
+          .catch(() => ({ id: undefined }));
+        if (cancelled) return;
+        if (created.id) {
+          id = created.id;
+          setVmId(created.id);
+        }
+      }
+      if (!id) return;
+      const ensured = await fetch(`/api/v1/vms/${id}/ensure`, { method: 'POST', credentials: 'include' })
+        .then((r) => (r.ok ? (r.json() as Promise<{ computer?: { lifecycle?: string; id?: string } }>) : null))
+        .catch(() => null);
+      if (cancelled) return;
+      if (ensured?.computer?.lifecycle) setLifecycle(ensured.computer.lifecycle);
+      else setLifecycle('READY');
     }
+    void boot();
     return () => {
       cancelled = true;
     };
@@ -118,7 +142,7 @@ function ComputerPane(props: {
     if (!vmId) return;
     let cancelled = false;
     const poll = () => {
-      fetch(`/api/v1/vms/${vmId}`, { credentials: 'include' })
+      fetch(`/api/v1/vms/${vmId}/ensure`, { method: 'POST', credentials: 'include' })
         .then((r) => (r.ok ? (r.json() as Promise<{ computer?: { lifecycle?: string } }>) : null))
         .then((d) => {
           if (cancelled || !d?.computer?.lifecycle) return;
@@ -127,8 +151,8 @@ function ComputerPane(props: {
         .catch(() => undefined);
     };
     poll();
-    const statusTimer = setInterval(poll, 2000);
-    const shotTimer = setInterval(() => setTick((n) => n + 1), 3000);
+    const statusTimer = setInterval(poll, 4000);
+    const shotTimer = setInterval(() => setTick((n) => n + 1), 2500);
     return () => {
       cancelled = true;
       clearInterval(statusTimer);
@@ -145,7 +169,7 @@ function ComputerPane(props: {
         {vmId && lifecycle && VM_SCREEN_READY.has(lifecycle) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            alt={`${props.agent.name}'s screen`}
+            alt={`${props.agent.name}'s workspace`}
             className={ready ? 'is-ready' : 'is-pending'}
             src={`/api/v1/vms/${vmId}/screenshot?t=${tick}`}
             onLoad={() => setShotOk(true)}
@@ -154,11 +178,21 @@ function ComputerPane(props: {
         ) : null}
         {!ready ? (
           <div className="ob-vm-loading-label" role="status">
-            Preparing computer…
+            Starting desktop…
           </div>
         ) : null}
       </div>
-      <div className="ob-vm-caption">{props.agent.name}&apos;s screen</div>
+      <div className="ob-vm-caption">{props.agent.name}&apos;s computer</div>
+      {vmId ? (
+        <button
+          type="button"
+          className="ob-btn primary"
+          style={{ display: 'block', width: '100%', marginBottom: 12 }}
+          onClick={() => props.onOpenComputer?.()}
+        >
+          Open computer
+        </button>
+      ) : null}
       <div className="ob-routines">
         {props.routines.length ? (
           <div className="ob-routine-list">
@@ -196,12 +230,21 @@ function SettingsPane(props: { agent: AgentRow; onPatch: (patch: Partial<AgentRo
   return (
     <div className="ob-settings">
       <button type="button" className="ob-hero" onClick={() => setPicker((v) => !v)} title="Change blob">
-        <Blob shape={avatar.shape} color={props.agent.accent} eyes={avatar.eyes} size="xl" />
+        <Blob
+          shape={avatar.shape}
+          color={props.agent.accent}
+          eyes={avatar.eyes}
+          size="xl"
+          animate={false}
+          morph
+          particles
+        />
       </button>
       {picker ? (
         <BlobPicker
           avatar={avatar}
           accent={props.agent.accent}
+          chrome
           onChange={(next: { avatar: BlobAvatar; accent: string }) => {
             props.onPatch({ avatar: serializeBlobAvatar(next.avatar), accent: next.accent });
           }}

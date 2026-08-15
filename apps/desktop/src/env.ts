@@ -53,11 +53,11 @@ export function desktopEnv(input: {
     OPENBOT_API_AS_LIBRARY: '1',
     OPENBOT_QUEUE_DRIVER: 'inline',
     OPENBOT_LISTEN_HOST: '127.0.0.1',
-    // Simulated VM + mock model. Never seeds bots — the list stays empty until the user creates one.
+    // Local on-disk computer (real shell + files under userData/storage/computers). Mock model until user adds keys.
     OPENBOT_DEMO_MODE: extra?.OPENBOT_DEMO_MODE ?? 'true',
     OPENBOT_MODEL_PROVIDER: extra?.OPENBOT_MODEL_PROVIDER ?? 'mock',
     OPENBOT_MODEL: extra?.OPENBOT_MODEL ?? 'grok-4.5',
-    OPENBOT_VM_PROVIDER: extra?.OPENBOT_VM_PROVIDER ?? 'simulated',
+    OPENBOT_VM_PROVIDER: extra?.OPENBOT_VM_PROVIDER ?? 'local',
     OPENBOT_SECRET_KEY: secret,
     OPENBOT_SECRETS_KEK: secret,
     OPENBOT_DATABASE_URL: `postgres://openbot@127.0.0.1:${ports.pg}/openbot`,
